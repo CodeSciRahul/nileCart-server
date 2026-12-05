@@ -345,6 +345,7 @@ export const formatHomeSectionForDashboard = (section) => {
   return {
     ...obj,
     image: normalizeStoredImage(obj.image),
+    mobileImage: normalizeStoredImage(obj.mobileImage),
     items: Array.isArray(obj.items)
       ? obj.items.map((item) => ({
           _id: item._id,
@@ -356,6 +357,7 @@ export const formatHomeSectionForDashboard = (section) => {
           link: item.link || "",
           displayOrder: item.displayOrder ?? 0,
           image: normalizeStoredImage(item.image),
+          mobileImage: normalizeStoredImage(item.mobileImage),
         }))
       : [],
   };
@@ -379,6 +381,7 @@ export const formatHomeSectionForPublic = (section) => {
     ctaText: obj.ctaText,
     ctaLink: obj.ctaLink,
     image: getImageUrl(obj.image),
+    mobileImage: getImageUrl(obj.mobileImage),
     items: Array.isArray(obj.items)
       ? obj.items.map((item) => ({
           _id: item._id,
@@ -390,6 +393,7 @@ export const formatHomeSectionForPublic = (section) => {
           link: item.link || "",
           displayOrder: item.displayOrder ?? 0,
           image: getImageUrl(item.image),
+          mobileImage: getImageUrl(item.mobileImage),
         }))
       : [],
     config: {

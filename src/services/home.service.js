@@ -31,6 +31,19 @@ import { slugify } from "../utils/helpers/userHelpers.js";
 
 const toPlain = (doc) => (doc?.toObject ? doc.toObject() : doc);
 
+const normalizeHomeSectionItem = (item = {}) => ({
+  ...(item._id ? { _id: item._id } : {}),
+  title: item.title || "",
+  subtitle: item.subtitle || "",
+  caption: item.caption || "",
+  price: item.price || "",
+  kicker: item.kicker || "",
+  link: item.link || "",
+  displayOrder: Number(item.displayOrder) || 0,
+  image: normalizeStoredImage(item.image),
+  mobileImage: normalizeStoredImage(item.mobileImage),
+});
+
 const ensureDefaultSections = async () => {
   for (const s of DEFAULT_HOME_SECTIONS) {
     const exists = await HomeSectionRepository.findOne({ key: s.key });
@@ -288,17 +301,22 @@ const isSectionRenderable = (section, data = {}) => {
 
   switch (section.type) {
     case "hero_banner":
-      return Boolean(data.banners?.length || section.image);
+      return Boolean(data.banners?.length || section.image || section.mobileImage);
     case "announcement_bar":
       return Boolean(data.announcements?.length || section.title);
     case "special_offers":
     case "trending_cards":
-      return Boolean((section.items && section.items.length > 0) || section.title || section.image);
+      return Boolean(
+        (section.items && section.items.length > 0) ||
+          section.title ||
+          section.image ||
+          section.mobileImage
+      );
     case "promotional_campaign":
     case "seasonal_campaign":
     case "custom_marketing":
     case "editorial_banner":
-      return Boolean(data.campaign || section.image || section.title);
+      return Boolean(data.campaign || section.image || section.mobileImage || section.title);
     case "popup_campaign":
       return Boolean(data.campaign);
     case "flash_sale":
@@ -312,7 +330,12 @@ const isSectionRenderable = (section, data = {}) => {
     case "recommended_products":
       return Boolean(data.products?.length || section.title);
     default:
-      return Boolean(section.title || section.image || (section.items && section.items.length > 0));
+      return Boolean(
+        section.title ||
+          section.image ||
+          section.mobileImage ||
+          (section.items && section.items.length > 0)
+      );
   }
 };
 
@@ -409,18 +432,8 @@ export const createHomeSection = async (body) => {
     ctaText: body.ctaText,
     ctaLink: body.ctaLink,
     image: normalizeStoredImage(body.image),
-    items: Array.isArray(body.items)
-      ? body.items.map((item) => ({
-          title: item.title || "",
-          subtitle: item.subtitle || "",
-          caption: item.caption || "",
-          price: item.price || "",
-          kicker: item.kicker || "",
-          link: item.link || "",
-          displayOrder: Number(item.displayOrder) || 0,
-          image: normalizeStoredImage(item.image),
-        }))
-      : [],
+    mobileImage: normalizeStoredImage(body.mobileImage),
+    items: Array.isArray(body.items) ? body.items.map(normalizeHomeSectionItem) : [],
     config: body.config || {},
   });
 
@@ -467,18 +480,13 @@ export const updateHomeSection = async (id, body) => {
     section.image = normalizeStoredImage(body.image);
   }
 
+  if (body.mobileImage !== undefined) {
+    section.mobileImage = normalizeStoredImage(body.mobileImage);
+  }
+
   if (body.items !== undefined) {
     section.items = Array.isArray(body.items)
-      ? body.items.map((item) => ({
-          title: item.title || "",
-          subtitle: item.subtitle || "",
-          caption: item.caption || "",
-          price: item.price || "",
-          kicker: item.kicker || "",
-          link: item.link || "",
-          displayOrder: Number(item.displayOrder) || 0,
-          image: normalizeStoredImage(item.image),
-        }))
+      ? body.items.map(normalizeHomeSectionItem)
       : [];
   }
 

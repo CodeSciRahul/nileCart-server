@@ -170,7 +170,11 @@ export const assertCanDeleteObjectKey = ({ key, user, seller }) => {
     return;
   }
 
-  if (trimmed.startsWith("banners/") || trimmed.startsWith("categories/")) {
+  if (
+    trimmed.startsWith("banners/") ||
+    trimmed.startsWith("categories/") ||
+    trimmed.startsWith("marketing/")
+  ) {
     const err = new Error("Admin access required to delete this image.");
     err.statusCode = 403;
     throw err;

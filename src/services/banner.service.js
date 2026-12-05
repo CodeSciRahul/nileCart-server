@@ -39,7 +39,11 @@ const applyBannerFields = (banner, body) => {
     if (body[field] === undefined) return;
 
     if (field === "image" || field === "mobileImage") {
-      banner[field] = normalizeStoredImage(body[field]);
+      const normalized = normalizeStoredImage(body[field]);
+      if (field === "image" && !normalized) {
+        throw createError("Website banner image is required");
+      }
+      banner[field] = normalized;
       return;
     }
 
@@ -87,7 +91,8 @@ export const listBannersAdmin = async () => {
 
 export const createBanner = async (body) => {
   const { title, image } = body;
-  if (!title || !image) throw createError("title and image are required");
+  const normalizedImage = normalizeStoredImage(image);
+  if (!title || !normalizedImage) throw createError("title and image are required");
 
   if (body.type && !BANNER_TYPES.includes(body.type)) {
     throw createError("Invalid banner type");
@@ -102,7 +107,7 @@ export const createBanner = async (body) => {
     subtitle: body.subtitle,
     description: body.description,
     type: body.type || "hero",
-    image: normalizeStoredImage(image),
+    image: normalizedImage,
     mobileImage: normalizeStoredImage(body.mobileImage),
     ctaText: body.ctaText || "Shop Now",
     ctaLink,
