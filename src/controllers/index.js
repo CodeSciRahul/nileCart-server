@@ -11,6 +11,7 @@ export * from "./payment.controller.js";
 export * from "./product.controller.js";
 export * from "./review.controller.js";
 export * from "./seller.controller.js";
+export * from "./tookan.controller.js";
 export * from "./upload.controller.js";
 export * from "./user.controller.js";
 export * from "./wishlist.controller.js";

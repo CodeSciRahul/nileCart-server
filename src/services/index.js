@@ -18,5 +18,6 @@ export * from "./payment.service.js";
 export * from "./product.service.js";
 export * from "./review.service.js";
 export * from "./seller.service.js";
+export * from "./tookan.service.js";
 export * from "./upload.service.js";
 export * from "./wishlist.service.js";

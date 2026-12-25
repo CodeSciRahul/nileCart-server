@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { coordinatesSchema } from "./schemas/coordinates.schema.js";
 
 const addressSchema = new mongoose.Schema(
   {
@@ -14,7 +15,8 @@ const addressSchema = new mongoose.Schema(
     locality: String,
     city: { type: String, required: true },
     state: { type: String, required: true },
-    country: { type: String, default: "India" },
+    country: { type: String, default: "Uganda" },
+    coordinates: coordinatesSchema,
     addressType: {
       type: String,
       enum: ["Home", "Work", "Other"],

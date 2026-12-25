@@ -1,10 +1,15 @@
 import mongoose from "mongoose";
+import { coordinatesSchema } from "./schemas/coordinates.schema.js";
 
 const orderItemSchema = new mongoose.Schema({
   product: {
     type: mongoose.Schema.Types.ObjectId,
     ref: "Product",
     required: true,
+  },
+  seller: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "Seller",
   },
   variantSku: String,
   title: String,
@@ -38,6 +43,7 @@ const orderSchema = new mongoose.Schema(
       city: String,
       state: String,
       country: String,
+      coordinates: coordinatesSchema,
     },
     paymentMethod: {
       type: String,
@@ -70,9 +76,12 @@ const orderSchema = new mongoose.Schema(
         "placed",
         "confirmed",
         "packed",
+        "partially_shipped",
         "shipped",
         "out_for_delivery",
+        "partially_delivered",
         "delivered",
+        "delivery_failed",
         "cancelled",
         "returned",
       ],
@@ -82,6 +91,8 @@ const orderSchema = new mongoose.Schema(
     discount: { type: Number, default: 0 },
     shippingFee: { type: Number, default: 0 },
     total: { type: Number, required: true },
+    refundedAmount: { type: Number, default: 0, min: 0 },
+    refundedAt: Date,
     couponCode: String,
     statusHistory: [
       {

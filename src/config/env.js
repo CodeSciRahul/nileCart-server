@@ -110,4 +110,32 @@ export const appConfig = {
         ? process.env.FLUTTERWAVE_USE_SANDBOX === "true"
         : (process.env.NODE_ENV || "development") !== "production",
   },
+
+  region: {
+    defaultCountry: trim(process.env.DEFAULT_COUNTRY) || "Uganda",
+    timezoneMinutes: Number(process.env.TOOKAN_TIMEZONE_MINUTES ?? -180),
+  },
+
+  tookan: {
+    enabled: process.env.TOOKAN_ENABLED === "true",
+    baseUrl:
+      trim(process.env.TOOKAN_BASE_URL) || "https://api.tookanapp.com/v2",
+    apiKey: trim(process.env.TOOKAN_API_KEY),
+    webhookSecret: trim(process.env.TOOKAN_WEBHOOK_SECRET),
+    defaultTeamId: process.env.TOOKAN_DEFAULT_TEAM_ID
+      ? Number(process.env.TOOKAN_DEFAULT_TEAM_ID)
+      : undefined,
+    timezoneMinutes: Number(process.env.TOOKAN_TIMEZONE_MINUTES ?? -180),
+    autoAssign: process.env.TOOKAN_AUTO_ASSIGN !== "false",
+    otpEnabled: process.env.TOOKAN_OTP_ENABLED === "true",
+    geofenceEnabled: process.env.TOOKAN_GEOFENCE_ENABLED === "true",
+    timeoutMs: Number(process.env.TOOKAN_TIMEOUT_MS) || 10000,
+    reconcileCheckMinutes:
+      Number(process.env.TOOKAN_RECONCILE_CHECK_MINUTES) || 5,
+    reconcileStaleMinutes:
+      Number(process.env.TOOKAN_RECONCILE_STALE_MINUTES) || 10,
+    maxDeliveryAttempts: Number(process.env.DELIVERY_MAX_ATTEMPTS) || 3,
+    pickupDelayMinutes: Number(process.env.TOOKAN_PICKUP_DELAY_MINUTES) || 30,
+    deliverySlaMinutes: Number(process.env.TOOKAN_DELIVERY_SLA_MINUTES) || 180,
+  },
 };

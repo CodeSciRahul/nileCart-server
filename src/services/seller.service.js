@@ -207,6 +207,16 @@ export const updateMySellerProfile = async (seller, body) => {
 
       seller[field] = body[field];
     });
+
+    if (body.pickupPhone !== undefined || body.tookan?.pickupPhone !== undefined) {
+      const nextPhone = String(
+        body.pickupPhone ?? body.tookan?.pickupPhone ?? ""
+      ).trim();
+      seller.tookan = {
+        ...seller.tookan?.toObject?.() ?? seller.tookan ?? {},
+        pickupPhone: nextPhone || undefined,
+      };
+    }
   }
 
   await seller.save();
