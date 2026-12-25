@@ -86,10 +86,18 @@ export const requireApprovedSeller = async (req, res, next) => {
     return sendError(res, "Seller account required", 403);
   }
 
-  const seller = await SellerRepository.findApprovedByUser(req.user._id);
+  const seller = await SellerRepository.findByUser(req.user._id);
 
-  if (!seller) {
+  if (!seller || seller.approvalStatus !== "Approved") {
     return sendError(res, "Approved seller profile required", 403);
+  }
+
+  if (seller.isActive === false) {
+    return sendError(
+      res,
+      "Your seller store is currently deactivated. Please contact support.",
+      403
+    );
   }
 
   req.seller = seller;

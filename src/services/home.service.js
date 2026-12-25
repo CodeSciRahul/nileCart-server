@@ -7,6 +7,7 @@ import * as CollectionRepository from "../repositories/collection.repository.js"
 import * as CategoryRepository from "../repositories/category.repository.js";
 import * as BrandRepository from "../repositories/brand.repository.js";
 import * as ProductRepository from "../repositories/product.repository.js";
+import * as SellerRepository from "../repositories/seller.repository.js";
 import { publicActiveFilter } from "../utils/helpers/scheduleHelpers.js";
 import { formatProductCard } from "../utils/helpers/productHelpers.js";
 import {
@@ -55,7 +56,8 @@ const ensureDefaultSections = async () => {
 
 const resolveProducts = async ({ productSource, productIds, limit = 8 }) => {
   const capped = Math.min(Math.max(Number(limit) || 8, 1), 48);
-  let filter = { isActive: true };
+  const activeSellerIds = await SellerRepository.findActiveApprovedIds();
+  let filter = { isActive: true, seller: { $in: activeSellerIds } };
 
   if (productSource === "trending") filter.isTrending = true;
   else if (productSource === "sale") filter.isOnSale = true;

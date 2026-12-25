@@ -1,7 +1,11 @@
 import * as CartRepository from "../repositories/cart.repository.js";
 import * as ProductRepository from "../repositories/product.repository.js";
+import * as SellerRepository from "../repositories/seller.repository.js";
 import * as CouponRepository from "../repositories/coupon.repository.js";
-import { findVariant } from "../utils/helpers/productHelpers.js";
+import {
+  findVariant,
+  isProductPurchasable,
+} from "../utils/helpers/productHelpers.js";
 import { FREE_SHIPPING_THRESHOLD } from "../utils/helpers/orderHelpers.js";
 import {
   calculateCouponDiscount,
@@ -29,7 +33,7 @@ const calculateCartTotals = (items, coupon = null) => {
 
   for (const item of items) {
     const product = item.product;
-    if (!product?.isActive) continue;
+    if (!isProductPurchasable(product)) continue;
 
     const variant = findVariant(product, item.variantSku);
     if (!variant || variant.stock < item.quantity) continue;
@@ -77,7 +81,12 @@ export const addToCart = async (userId, { productId, variantSku, quantity = 1 })
   }
 
   const product = await ProductRepository.findById(productId);
-  if (!product?.isActive) throw createError("Product not found", 404);
+  const sellerActive = product
+    ? await SellerRepository.isSellerActiveApproved(product.seller)
+    : false;
+  if (!product?.isActive || !sellerActive) {
+    throw createError("Product not found", 404);
+  }
 
   const variant = findVariant(product, variantSku);
   if (!variant) throw createError("Variant not found", 404);

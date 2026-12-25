@@ -38,3 +38,12 @@ export const formatProductCard = (product) => {
 
 export const findVariant = (product, variantSku) =>
   product.variants.find((v) => String(v.sku) === String(variantSku));
+
+export const isProductPurchasable = (product) => {
+  if (!product?.isActive) return false;
+  const seller = product.seller;
+  if (!seller || typeof seller !== "object" || !("approvalStatus" in seller)) {
+    return Boolean(seller);
+  }
+  return seller.approvalStatus === "Approved" && seller.isActive !== false;
+};

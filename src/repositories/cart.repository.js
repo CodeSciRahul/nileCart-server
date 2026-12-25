@@ -13,6 +13,7 @@ export const findByUserPopulated = (userId) =>
   Cart.findOne({ user: userId }).populate({
     path: "items.product",
     select: "title slug images variants isActive seller category",
+    populate: { path: "seller", select: "approvalStatus isActive" },
   });
 
 export const ensureForUser = (userId) =>

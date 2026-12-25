@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import * as OrderRepository from "../../repositories/order.repository.js";
 import * as ProductRepository from "../../repositories/product.repository.js";
+import * as ShipmentRepository from "../../repositories/shipment.repository.js";
 import * as PaymentWebhookEventRepository from "../../repositories/paymentWebhookEvent.repository.js";
 import { findVariant } from "./productHelpers.js";
 import { restoreCouponOnCancel } from "./couponHelpers.js";
@@ -129,6 +130,21 @@ export const applyPaymentVerification = async (order, verification, source = "re
 
     await order.save();
 
+    await ShipmentRepository.Shipment.updateMany(
+      { order: order._id, type: "forward", status: "pending" },
+      {
+        $set: { status: "confirmed" },
+        $push: {
+          statusHistory: {
+            status: "confirmed",
+            note: `Payment confirmed via ${source}`,
+            source: "system",
+            at: new Date(),
+          },
+        },
+      }
+    );
+
     await PaymentEmail.notifyPaymentSuccessful(order);
     await OrderEmail.notifyOrderStatusChanged(order, {
       status: "confirmed",
@@ -181,6 +197,25 @@ export const failPaymentAndCancelOrder = async (order, reason, source = "system"
   await order.save();
 
   if (!wasAlreadyCancelled) {
+    await ShipmentRepository.Shipment.updateMany(
+      { order: order._id, type: "forward", status: { $in: ["pending", "confirmed"] } },
+      {
+        $set: {
+          status: "cancelled",
+          cancelledAt: new Date(),
+          cancelReason: reason,
+        },
+        $push: {
+          statusHistory: {
+            status: "cancelled",
+            note: `${reason} (${source})`,
+            source: "system",
+            at: new Date(),
+          },
+        },
+      }
+    );
+
     // Payment-specific F3/F4 (receipt/fail + seller stop-ship) instead of generic G1/G2
     await PaymentEmail.notifyPaymentFailed(order, {
       reason: reason || order.cancelReason,

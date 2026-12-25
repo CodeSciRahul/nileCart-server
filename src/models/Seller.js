@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import { storedImageSchema } from "./schemas/storedImage.schema.js";
+import { coordinatesSchema } from "./schemas/coordinates.schema.js";
 
 const sellerSchema = new mongoose.Schema(
   {
@@ -40,6 +41,12 @@ const sellerSchema = new mongoose.Schema(
       state: { type: String, trim: true },
       country: { type: String, trim: true },
       pincode: { type: String, trim: true },
+      coordinates: coordinatesSchema,
+    },
+    tookan: {
+      teamId: Number,
+      merchantId: Number,
+      pickupPhone: { type: String, trim: true },
     },
     bankDetails: {
       accountHolderName: { type: String, trim: true, required: true },

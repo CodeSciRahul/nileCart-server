@@ -1,5 +1,6 @@
 import * as CollectionRepository from "../repositories/collection.repository.js";
 import * as ProductRepository from "../repositories/product.repository.js";
+import * as SellerRepository from "../repositories/seller.repository.js";
 import {
   formatCollectionForDashboard,
   formatCollectionForPublic,
@@ -24,9 +25,11 @@ export const getCollectionBySlug = async (slug) => {
   });
   if (!collection) throw createError("Collection not found", 404);
 
+  const activeSellerIds = await SellerRepository.findActiveApprovedIds();
   const products = await ProductRepository.find({
     _id: { $in: collection.productIds || [] },
     isActive: true,
+    seller: { $in: activeSellerIds },
   })
     .populate("category", "name slug")
     .populate("brand", "name slug logo");

@@ -1,5 +1,6 @@
 import * as SellerRepository from "../repositories/seller.repository.js";
 import * as UserRepository from "../repositories/user.repository.js";
+import * as ShipmentRepository from "../repositories/shipment.repository.js";
 import { slugify } from "../utils/helpers/userHelpers.js";
 import {
   assertEmailMobileNotRegisteredAsCustomer,
@@ -79,6 +80,9 @@ export const applyForSeller = async (user, body) => {
 
   if (!storeName?.trim()) throw createError("Store name is required");
   if (!nationalId?.trim()) throw createError("National ID is required");
+  if (!address?.addressLine?.trim() || !address?.city?.trim()) {
+    throw createError("Store pickup address line and city are required");
+  }
 
   user.name = name.trim();
   user.mobileNumber = normalizedMobile;
@@ -207,9 +211,78 @@ export const updateMySellerProfile = async (seller, body) => {
 
       seller[field] = body[field];
     });
+
+    if (body.pickupPhone !== undefined || body.tookan?.pickupPhone !== undefined) {
+      const nextPhone = String(
+        body.pickupPhone ?? body.tookan?.pickupPhone ?? ""
+      ).trim();
+      seller.tookan = {
+        ...seller.tookan?.toObject?.() ?? seller.tookan ?? {},
+        pickupPhone: nextPhone || undefined,
+      };
+    }
   }
 
   await seller.save();
+
+  if (
+    body.address !== undefined ||
+    body.pickupPhone !== undefined ||
+    body.tookan?.pickupPhone !== undefined
+  ) {
+    const owner = await UserRepository.findById(
+      seller.user,
+      "name email mobileNumber"
+    );
+    const coords = seller.address?.coordinates;
+    const updatedPickupAddress = {
+      storeName: seller.storeName,
+      contactName: owner?.name || seller.storeName,
+      mobileNumber: seller.tookan?.pickupPhone || owner?.mobileNumber,
+      email: owner?.email,
+      addressLine: seller.address?.addressLine,
+      city: seller.address?.city,
+      state: seller.address?.state,
+      country: seller.address?.country,
+      pincode: seller.address?.pincode,
+      ...(coords?.latitude != null && coords?.longitude != null
+        ? {
+            coordinates: {
+              latitude: coords.latitude,
+              longitude: coords.longitude,
+            },
+          }
+        : {}),
+    };
+
+    const hasPickupAddr = Boolean(
+      [
+        updatedPickupAddress.addressLine,
+        updatedPickupAddress.city,
+        updatedPickupAddress.state,
+        updatedPickupAddress.country,
+        updatedPickupAddress.pincode,
+      ]
+        .filter(Boolean)
+        .join("")
+    );
+
+    const updateDoc = {
+      $set: { pickupAddress: updatedPickupAddress },
+    };
+    if (hasPickupAddr) {
+      updateDoc.$unset = { "tookan.lastError": "" };
+    }
+
+    await ShipmentRepository.Shipment.updateMany(
+      {
+        seller: seller._id,
+        "tookan.pickupJobId": { $exists: false },
+        status: { $in: ["pending", "confirmed", "packed"] },
+      },
+      updateDoc
+    );
+  }
 
   if (wasRejected && seller.approvalStatus === "Pending") {
     const sellerWithUser = await SellerRepository.findById(seller._id).populate(
@@ -229,7 +302,7 @@ export const getSellerBySlug = async (slug) => {
   const seller = await SellerRepository.findOne({
     storeSlug: slug,
     approvalStatus: "Approved",
-    isActive: true,
+    isActive: { $ne: false },
   })
     .select("-bankDetails -documents -commissionRate")
     .populate("user", "name avatar");

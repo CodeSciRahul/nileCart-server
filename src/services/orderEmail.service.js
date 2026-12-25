@@ -1,4 +1,5 @@
 import { appConfig } from "../config/index.js";
+import { CURRENCY_CONFIG } from "../constants/currency.js";
 import { sendOrderEmail } from "./email.service.js";
 import * as UserRepository from "../repositories/user.repository.js";
 import * as ProductRepository from "../repositories/product.repository.js";
@@ -15,8 +16,7 @@ const storefrontBase = () => appConfig.storefrontUrl || "http://localhost:3000";
 const dashboardBase = () =>
   appConfig.dashboardUrl || appConfig.clientUrl || "http://localhost:5173";
 
-const currency = () =>
-  appConfig.payment?.currencySymbol || appConfig.payment?.currency || "";
+const currency = () => CURRENCY_CONFIG.currency;
 
 const safeSend = async (label, fn) => {
   try {

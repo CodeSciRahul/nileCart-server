@@ -14,8 +14,19 @@ import {
 } from "../controllers/admin.controller.js";
 import {
   getAdminOrders,
+  getAdminOrderById,
   updateAdminOrderStatus,
+  approveReturnShipment,
 } from "../controllers/order.controller.js";
+import {
+  listAdminShipments,
+  retryShipmentDispatch,
+  assignShipmentAgent,
+  reAutoAssignShipment,
+  cancelShipmentTask,
+  getTookanTeams,
+  getTookanAgents,
+} from "../controllers/tookan.controller.js";
 import {
   listCoupons,
   createCoupon,
@@ -98,7 +109,18 @@ router.get("/users", listUsers);
 router.patch("/users/:id/status", updateUserStatus);
 
 router.get("/orders", getAdminOrders);
+router.get("/orders/:id", getAdminOrderById);
 router.patch("/orders/:id/status", updateAdminOrderStatus);
+
+router.get("/shipments", listAdminShipments);
+router.post("/shipments/:id/retry-task", retryShipmentDispatch);
+router.post("/shipments/:id/assign", assignShipmentAgent);
+router.post("/shipments/:id/re-autoassign", reAutoAssignShipment);
+router.post("/shipments/:id/cancel-task", cancelShipmentTask);
+router.post("/shipments/:shipmentId/approve-return", approveReturnShipment);
+
+router.get("/tookan/teams", getTookanTeams);
+router.get("/tookan/agents", getTookanAgents);
 
 router.get("/coupons", listCoupons);
 router.post("/coupons", createCoupon);

@@ -1,5 +1,6 @@
 import { colors, typography } from "../design/tokens.js";
 import { escapeHtml, styleAttr, textStyle } from "../design/utils.js";
+import { formatNullableCurrency } from "../../constants/currency.js";
 
 /**
  * Compact line-items table for order emails.
@@ -8,12 +9,7 @@ import { escapeHtml, styleAttr, textStyle } from "../design/utils.js";
 export const OrderItemsTable = ({ items = [], currency = "" } = {}) => {
   if (!items.length) return "";
 
-  const formatMoney = (amount) => {
-    if (amount === undefined || amount === null) return "—";
-    const n = Number(amount);
-    if (!Number.isFinite(n)) return String(amount);
-    return currency ? `${currency} ${n.toLocaleString("en-US")}` : n.toLocaleString("en-US");
-  };
+  const formatMoney = (amount) => formatNullableCurrency(amount, currency);
 
   const rows = items
     .map((item, index) => {

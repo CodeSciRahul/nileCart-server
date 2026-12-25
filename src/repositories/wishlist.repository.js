@@ -9,10 +9,13 @@ export const findOneAndUpdate = (filter, update, options) =>
 
 export const findByUser = (userId) => Wishlist.findOne({ user: userId });
 
-export const findByUserPopulated = async (userId) =>{
-  const wishlist = await Wishlist.findOne({ user: userId }).populate("products");
+export const findByUserPopulated = async (userId) => {
+  const wishlist = await Wishlist.findOne({ user: userId }).populate({
+    path: "products",
+    populate: { path: "seller", select: "approvalStatus isActive" },
+  });
   return wishlist;
-}
+};
 
 export const ensureForUser = (userId) =>
   Wishlist.findOneAndUpdate(

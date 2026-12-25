@@ -47,7 +47,19 @@ const buildProductFilter = async (query) => {
       filter.gender = new RegExp(`^${gender}$`, "i");
     }
   }
-  if (seller) filter.seller = seller;
+  const activeSellerIds = await SellerRepository.findActiveApprovedIds();
+
+  if (seller) {
+    const isRequestedActive = activeSellerIds.some(
+      (id) => String(id) === String(seller)
+    );
+    if (!isRequestedActive) {
+      return { filter: null, empty: true, minPrice, maxPrice };
+    }
+    filter.seller = seller;
+  } else {
+    filter.seller = { $in: activeSellerIds };
+  }
   if (isTrending === "true") filter.isTrending = true;
   if (isNewArrival === "true") filter.isNewArrival = true;
   if (isOnSale === "true") filter.isOnSale = true;
@@ -71,7 +83,19 @@ export const getProducts = async (query) => {
   const skip = (page - 1) * limit;
   const sort = query.sort || "-createdAt";
 
-  const { filter } = await buildProductFilter(query);
+  const { filter, empty } = await buildProductFilter(query);
+
+  if (empty) {
+    return {
+      products: [],
+      pagination: {
+        page,
+        limit,
+        total: 0,
+        pages: 1,
+      },
+    };
+  }
 
   const [products, total] = await Promise.all([
     ProductRepository.find(filter)
@@ -96,7 +120,12 @@ export const getProducts = async (query) => {
 
 export const getTrendingProducts = async (query) => {
   const limit = Math.min(20, parseInt(query.limit, 10) || 8);
-  const products = await ProductRepository.find({ isActive: true, isTrending: true })
+  const activeSellerIds = await SellerRepository.findActiveApprovedIds();
+  const products = await ProductRepository.find({
+    isActive: true,
+    isTrending: true,
+    seller: { $in: activeSellerIds },
+  })
     .populate("category", "name slug")
     .populate("seller", "storeName storeSlug")
     .sort("-rating.average")
@@ -113,10 +142,17 @@ export const getProductBySlug = async (slug) => {
     .populate("category", "name slug")
     .populate(
       "seller",
-      "storeName storeSlug logo banner description rating approvalStatus address.city address.state"
+      "storeName storeSlug logo banner description rating approvalStatus isActive address.city address.state"
     );
 
-  if (!product) throw createError("Product not found", 404);
+  if (
+    !product ||
+    !product.seller ||
+    product.seller.approvalStatus !== "Approved" ||
+    product.seller.isActive === false
+  ) {
+    throw createError("Product not found", 404);
+  }
   return { product: formatProductForPublic(product) };
 };
 

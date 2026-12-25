@@ -1,6 +1,8 @@
+import mongoose from "mongoose";
 import * as ReviewRepository from "../repositories/review.repository.js";
 import * as ProductRepository from "../repositories/product.repository.js";
 import * as OrderRepository from "../repositories/order.repository.js";
+import * as ShipmentRepository from "../repositories/shipment.repository.js";
 import {
   getImageUrl,
   normalizeStoredImages,
@@ -8,9 +10,23 @@ import {
 } from "../utils/helpers/storedImageHelpers.js";
 import { createError } from "../utils/AppError.js";
 
+const formatReview = (review) => {
+  if (!review) return null;
+  const obj = review.toObject ? review.toObject() : { ...review };
+  return {
+    ...obj,
+    images: toPublicImageUrls(obj.images),
+    user: obj.user
+      ? { ...obj.user, avatar: getImageUrl(obj.user.avatar) }
+      : obj.user,
+  };
+};
+
 const refreshProductRating = async (productId) => {
+  const objectId =
+    typeof productId === "string" ? new mongoose.Types.ObjectId(productId) : productId;
   const stats = await ReviewRepository.aggregate([
-    { $match: { product: productId, isApproved: true } },
+    { $match: { product: objectId, isApproved: true } },
     {
       $group: {
         _id: "$product",
@@ -26,6 +42,37 @@ const refreshProductRating = async (productId) => {
   await ProductRepository.findByIdAndUpdate(productId, {
     rating: { average, count },
   });
+};
+
+const findDeliveredOrderForProduct = async (userId, productId) => {
+  const deliveredOrder = await OrderRepository.findOne({
+    user: userId,
+    orderStatus: "delivered",
+    "items.product": productId,
+  }).sort("-createdAt");
+
+  if (deliveredOrder) return deliveredOrder;
+
+  const partialOrders = await OrderRepository.find(
+    {
+      user: userId,
+      orderStatus: "partially_delivered",
+      "items.product": productId,
+    },
+    { sort: { createdAt: -1 } }
+  );
+
+  for (const order of partialOrders) {
+    const deliveredShipment = await ShipmentRepository.findOne({
+      order: order._id,
+      type: "forward",
+      status: "delivered",
+      "items.product": productId,
+    });
+    if (deliveredShipment) return order;
+  }
+
+  return null;
 };
 
 export const getProductReviews = async (productId, { page = 1, limit = 10 }) => {
@@ -47,17 +94,33 @@ export const getProductReviews = async (productId, { page = 1, limit = 10 }) => 
   const total = await ReviewRepository.countDocuments(filter);
 
   return {
-    reviews: reviews.map((review) => {
-      const obj = review.toObject();
-      return {
-        ...obj,
-        images: toPublicImageUrls(obj.images),
-        user: obj.user
-          ? { ...obj.user, avatar: getImageUrl(obj.user.avatar) }
-          : obj.user,
-      };
-    }),
-    pagination: { page: pageNum, limit: limitNum, total, pages: Math.ceil(total / limitNum) },
+    reviews: reviews.map(formatReview),
+    pagination: {
+      page: pageNum,
+      limit: limitNum,
+      total,
+      pages: Math.ceil(total / limitNum),
+    },
+  };
+};
+
+export const getReviewEligibility = async (userId, productId) => {
+  if (!mongoose.Types.ObjectId.isValid(productId)) {
+    throw createError("Invalid product ID", 400);
+  }
+
+  const [deliveredOrder, existingReview] = await Promise.all([
+    findDeliveredOrderForProduct(userId, productId),
+    ReviewRepository.findOne({ user: userId, product: productId }).populate(
+      "user",
+      "name avatar"
+    ),
+  ]);
+
+  return {
+    hasPurchased: Boolean(deliveredOrder),
+    orderId: deliveredOrder?._id ? String(deliveredOrder._id) : undefined,
+    existingReview: formatReview(existingReview),
   };
 };
 
@@ -76,10 +139,13 @@ export const createReview = async (userId, body) => {
     const order = await OrderRepository.findOne({
       _id: orderId,
       user: userId,
-      orderStatus: "delivered",
+      orderStatus: { $in: ["delivered", "partially_delivered"] },
       "items.product": productId,
     });
     isVerifiedPurchase = !!order;
+  } else {
+    const deliveredOrder = await findDeliveredOrderForProduct(userId, productId);
+    isVerifiedPurchase = !!deliveredOrder;
   }
 
   const review = await ReviewRepository.create({
@@ -94,7 +160,33 @@ export const createReview = async (userId, body) => {
   });
 
   await refreshProductRating(productId);
-  return { review, __status: 201 };
+  const populated = await ReviewRepository.findById(review._id).populate(
+    "user",
+    "name avatar"
+  );
+  return { review: formatReview(populated || review), __status: 201 };
+};
+
+export const updateReview = async (userId, reviewId, body) => {
+  const review = await ReviewRepository.findOne({
+    _id: reviewId,
+    user: userId,
+  });
+  if (!review) throw createError("Review not found", 404);
+
+  if (body.rating !== undefined) review.rating = body.rating;
+  if (body.title !== undefined) review.title = body.title;
+  if (body.comment !== undefined) review.comment = body.comment;
+  if (body.images !== undefined) review.images = normalizeStoredImages(body.images);
+
+  await review.save();
+  await refreshProductRating(review.product);
+
+  const populated = await ReviewRepository.findById(review._id).populate(
+    "user",
+    "name avatar"
+  );
+  return { review: formatReview(populated || review) };
 };
 
 export const deleteReview = async (userId, reviewId) => {
