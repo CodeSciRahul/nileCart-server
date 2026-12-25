@@ -1,4 +1,10 @@
 export {
+  CURRENCY_CONFIG,
+  formatCurrency,
+  formatNullableCurrency,
+} from "./currency.js";
+
+export {
   DEPARTMENT_VALUES,
   DEPARTMENT_LABELS,
   GENDER_BY_DEPARTMENT,

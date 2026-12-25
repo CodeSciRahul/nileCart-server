@@ -4,6 +4,7 @@ import {
   calculateCouponDiscount,
 } from "../utils/helpers/couponHelpers.js";
 import { createError } from "../utils/AppError.js";
+import { formatCurrency } from "../constants/currency.js";
 
 export const validateCoupon = async ({ code, orderAmount = 0, userId }) => {
   const coupon = await CouponRepository.findActiveByCode(code);
@@ -25,7 +26,9 @@ export const validateCoupon = async ({ code, orderAmount = 0, userId }) => {
   }
 
   if (orderAmount < (coupon.minOrderAmount || 0)) {
-    throw createError(`Minimum order amount is ₹${coupon.minOrderAmount}`);
+    throw createError(
+      `Minimum order amount is ${formatCurrency(coupon.minOrderAmount)}`
+    );
   }
 
   const discount = calculateCouponDiscount(coupon, orderAmount);

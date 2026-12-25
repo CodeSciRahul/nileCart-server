@@ -1,6 +1,7 @@
 import * as UserRepository from "../repositories/user.repository.js";
 import * as OrderRepository from "../repositories/order.repository.js";
 import { appConfig } from "../config/index.js";
+import { CURRENCY_CONFIG } from "../constants/currency.js";
 import { buildOrderFromCart } from "../utils/helpers/orderBuilder.js";
 import {
   applyPaymentVerification,
@@ -251,6 +252,7 @@ export const retryCheckout = async (userId, orderId) => {
 export const getPaymentConfig = async () => ({
   currency: appConfig.payment.currency,
   currencySymbol: appConfig.payment.currencySymbol,
+  displayCurrency: CURRENCY_CONFIG,
   onlinePaymentsEnabled: isFlutterwaveV3Configured(),
   capabilities: getFlutterwaveCapabilities(),
   paymentOptions: appConfig.payment.options.split(","),

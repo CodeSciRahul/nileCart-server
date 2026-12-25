@@ -17,7 +17,7 @@ export const appConfig = {
 
   payment: {
     currency: trim(process.env.PAYMENT_CURRENCY) || "UGX",
-    currencySymbol: trim(process.env.PAYMENT_CURRENCY_SYMBOL) || "UGX",
+    currencySymbol: trim(process.env.PAYMENT_CURRENCY_SYMBOL) || "USh",
     options:
       trim(process.env.FLUTTERWAVE_PAYMENT_OPTIONS) ||
       "card,mobilemoneyuganda,banktransfer",

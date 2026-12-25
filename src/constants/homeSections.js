@@ -70,7 +70,7 @@ export const DEFAULT_HOME_SECTIONS = [
       {
         caption: "Accessories & Jewellery",
         kicker: "STARTING AT",
-        price: "₹90",
+        price: "USh 90",
         link: "/shop/accessories",
         image: null,
         displayOrder: 1,
@@ -78,7 +78,7 @@ export const DEFAULT_HOME_SECTIONS = [
       {
         caption: "Autumn Tops & Knits",
         kicker: "FROM",
-        price: "₹590",
+        price: "USh 590",
         link: "/shop/tops",
         image: null,
         displayOrder: 2,
@@ -86,7 +86,7 @@ export const DEFAULT_HOME_SECTIONS = [
       {
         caption: "Pick Anything",
         kicker: "UNDER",
-        price: "₹690",
+        price: "USh 690",
         link: "/shop/all",
         image: null,
         displayOrder: 3,
@@ -94,7 +94,7 @@ export const DEFAULT_HOME_SECTIONS = [
       {
         caption: "Jackets & Outerwear",
         kicker: "FROM",
-        price: "₹890",
+        price: "USh 890",
         link: "/shop/outerwear",
         image: null,
         displayOrder: 4,
@@ -105,7 +105,7 @@ export const DEFAULT_HOME_SECTIONS = [
     key: "bestsellers-banner",
     type: "promotional_campaign",
     title: "Hot right now. Best Sellers.",
-    subtitle: "FROM ₹390",
+    subtitle: "FROM USh 390",
     ctaText: "SHOP NOW",
     ctaLink: "/shop/all",
     image: null,
@@ -149,7 +149,7 @@ export const DEFAULT_HOME_SECTIONS = [
   {
     key: "new-arrivals-banner",
     type: "promotional_campaign",
-    title: "FROM ₹390",
+    title: "FROM USh 390",
     subtitle: "NEW ARRIVALS",
     ctaText: "SHOP NOW",
     ctaLink: "/shop/all",

@@ -1,5 +1,6 @@
 import { brand, defaults } from "../../design/tokens.js";
 import { escapeHtml, formatDate } from "../../design/utils.js";
+import { formatNullableCurrency as money } from "../../../constants/currency.js";
 import {
   Layout,
   Heading,
@@ -12,12 +13,6 @@ import {
   OrderItemsTable,
   List,
 } from "../../components/index.js";
-
-const money = (amount, currency = "") => {
-  const n = Number(amount);
-  if (!Number.isFinite(n)) return "—";
-  return currency ? `${currency} ${n.toLocaleString("en-US")}` : String(n);
-};
 
 /** G1 — Customer cancels → Customer */
 export const buildCancelCustomerConfirmedEmail = (data = {}) => {

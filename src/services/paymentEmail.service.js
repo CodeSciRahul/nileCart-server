@@ -1,4 +1,5 @@
 import { appConfig } from "../config/index.js";
+import { CURRENCY_CONFIG } from "../constants/currency.js";
 import { sendPaymentEmail } from "./email.service.js";
 import { groupOrderItemsBySeller } from "./orderEmail.service.js";
 import * as UserRepository from "../repositories/user.repository.js";
@@ -15,8 +16,8 @@ const storefrontBase = () => appConfig.storefrontUrl || "http://localhost:3000";
 const dashboardBase = () =>
   appConfig.dashboardUrl || appConfig.clientUrl || "http://localhost:5173";
 
-const currency = () =>
-  appConfig.payment?.currencySymbol || appConfig.payment?.currency || "";
+const currency = (order) =>
+  order?.flutterwave?.currency || CURRENCY_CONFIG.currency;
 
 const reminderMinutes = () => {
   const n = Number(appConfig.payment?.pendingReminderMinutes);
@@ -104,7 +105,7 @@ export const notifyPaymentSuccessful = async (order) => {
           customerName: customer.name,
           orderNumber: order.orderNumber,
           amount: order.total,
-          currency: currency(),
+          currency: currency(order),
           channel: order.flutterwave?.channel,
           txRef: order.flutterwave?.txRef,
           transactionId: order.flutterwave?.transactionId,
@@ -129,7 +130,7 @@ export const notifyPaymentSuccessful = async (order) => {
           storeName: seller.storeName,
           orderNumber: order.orderNumber,
           items: mapItems(items),
-          currency: currency(),
+          currency: currency(order),
           paidAt,
           sellerOrderUrl: sellerOrderUrl(order._id),
         },
@@ -163,7 +164,7 @@ export const notifyPaymentFailed = async (
           customerName: customer.name,
           orderNumber: order.orderNumber,
           amount: order.total,
-          currency: currency(),
+          currency: currency(order),
           reason: reason || order.cancelReason,
           failedAt: order.cancelledAt || new Date(),
           orderCancelled,
@@ -189,7 +190,7 @@ export const notifyPaymentFailed = async (
             orderNumber: order.orderNumber,
             reason: reason || order.cancelReason,
             items: mapItems(items),
-            currency: currency(),
+            currency: currency(order),
             cancelledAt: order.cancelledAt || new Date(),
             sellerOrderUrl: sellerOrderUrl(order._id),
           },
@@ -255,6 +256,7 @@ export const notifyPaymentMismatch = async ({
   txRef,
   expectedAmount,
   receivedAmount,
+  currency: txCurrency,
   mismatchType = "amount",
   source = "system",
   details,
@@ -272,7 +274,7 @@ export const notifyPaymentMismatch = async ({
         expectedAmount:
           expectedAmount != null ? expectedAmount : order?.total,
         receivedAmount,
-        currency: currency(),
+        currency: txCurrency || currency(order),
         mismatchType,
         source,
         details,
@@ -295,7 +297,7 @@ export const notifyPaymentAdjustment = async (order, payload = {}) => {
         customerName: customer.name,
         orderNumber: order.orderNumber,
         ...payload,
-        currency: payload.currency || currency(),
+        currency: payload.currency || currency(order),
         ...urls,
       },
     })
@@ -314,7 +316,7 @@ export const notifySellerPayout = async (seller, payload = {}) => {
         sellerName: seller.user?.name || seller.storeName || "Seller",
         storeName: seller.storeName,
         ...payload,
-        currency: payload.currency || currency(),
+        currency: payload.currency || CURRENCY_CONFIG.currency,
       },
     })
   );
@@ -333,7 +335,7 @@ export const notifyPayoutFailed = async (seller, payload = {}) => {
         storeName: seller.storeName,
         bankUrl: joinUrl(dashboardBase(), "/seller/profile"),
         ...payload,
-        currency: payload.currency || currency(),
+        currency: payload.currency || CURRENCY_CONFIG.currency,
       },
     })
   );
@@ -352,7 +354,7 @@ export const notifyCommissionStatement = async (seller, payload = {}) => {
         storeName: seller.storeName,
         commissionRate: seller.commissionRate,
         ...payload,
-        currency: payload.currency || currency(),
+        currency: payload.currency || CURRENCY_CONFIG.currency,
       },
     })
   );

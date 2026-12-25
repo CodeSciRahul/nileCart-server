@@ -1,4 +1,4 @@
-import { appConfig } from "../../config/index.js";
+import { formatCurrency } from "../../constants/currency.js";
 import * as OrderRepository from "../../repositories/order.repository.js";
 import * as CouponRedemptionRepository from "../../repositories/couponRedemption.repository.js";
 import { findVariant, isProductPurchasable } from "./productHelpers.js";
@@ -130,8 +130,9 @@ export const assertCouponUsable = async (coupon, { userId, items }) => {
   }
 
   if (eligibleSubtotal < (coupon.minOrderAmount || 0)) {
-    const sym = appConfig.payment?.currencySymbol || "UGX";
-    throw couponError(`Minimum order amount is ${sym} ${coupon.minOrderAmount}`);
+    throw couponError(
+      `Minimum order amount is ${formatCurrency(coupon.minOrderAmount)}`
+    );
   }
 
   return eligibleSubtotal;
