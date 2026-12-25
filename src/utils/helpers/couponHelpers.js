@@ -1,7 +1,7 @@
 import { appConfig } from "../../config/index.js";
 import * as OrderRepository from "../../repositories/order.repository.js";
 import * as CouponRedemptionRepository from "../../repositories/couponRedemption.repository.js";
-import { findVariant } from "./productHelpers.js";
+import { findVariant, isProductPurchasable } from "./productHelpers.js";
 
 const couponError = (message, statusCode = 400) =>
   Object.assign(new Error(message), { statusCode });
@@ -22,13 +22,14 @@ export const calculateCouponDiscount = (coupon, amount) => {
 
 const isItemEligibleForCoupon = (item, coupon) => {
   const product = item.product;
-  if (!product?.isActive) return false;
+  if (!isProductPurchasable(product)) return false;
 
   const variant = findVariant(product, item.variantSku);
   if (!variant || variant.stock < item.quantity) return false;
 
   if (coupon.sponsoredBy === "seller" && coupon.seller) {
-    if (String(product.seller) !== String(coupon.seller)) return false;
+    const sellerId = product.seller?._id || product.seller;
+    if (String(sellerId) !== String(coupon.seller)) return false;
   }
 
   if (coupon.applicableProducts?.length) {
@@ -51,7 +52,7 @@ export const calculateEligibleSubtotal = (items, coupon = null) => {
     if (coupon && !isItemEligibleForCoupon(item, coupon)) continue;
 
     const product = item.product;
-    if (!product?.isActive) continue;
+    if (!isProductPurchasable(product)) continue;
 
     const variant = findVariant(product, item.variantSku);
     if (!variant || variant.stock < item.quantity) continue;

@@ -5,7 +5,7 @@ import * as CouponRepository from "../../repositories/coupon.repository.js";
 import * as SellerRepository from "../../repositories/seller.repository.js";
 import * as ShipmentRepository from "../../repositories/shipment.repository.js";
 import * as UserRepository from "../../repositories/user.repository.js";
-import { findVariant } from "./productHelpers.js";
+import { findVariant, isProductPurchasable } from "./productHelpers.js";
 import { getImageUrl } from "./storedImageHelpers.js";
 import {
   generateOrderNumber,
@@ -26,7 +26,7 @@ export const buildOrderFromCart = async (
   userId,
   { addressId, paymentMethod = "cod", paymentTxRef }
 ) => {
-  const cart = await CartRepository.findOne({ user: userId }).populate("items.product");
+  const cart = await CartRepository.findByUserPopulated(userId);
   if (!cart?.items?.length) {
     throw Object.assign(new Error("Cart is empty"), { statusCode: 400 });
   }
@@ -44,6 +44,12 @@ export const buildOrderFromCart = async (
   for (const item of cart.items) {
     const product = item.product;
     if (!product?.isActive) continue;
+    if (!isProductPurchasable(product)) {
+      throw Object.assign(
+        new Error(`${product.title} is currently unavailable for purchase`),
+        { statusCode: 400 }
+      );
+    }
 
     const variant = findVariant(product, item.variantSku);
     if (!variant || variant.stock < item.quantity) {
@@ -55,9 +61,11 @@ export const buildOrderFromCart = async (
     const lineTotal = variant.price * item.quantity;
     subtotal += lineTotal;
 
+    const sellerId = product.seller?._id || product.seller;
+
     orderItems.push({
       product: product._id,
-      seller: product.seller,
+      seller: sellerId,
       variantSku: variant?.sku,
       title: product.title,
       size: variant.size,

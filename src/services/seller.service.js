@@ -239,7 +239,7 @@ export const getSellerBySlug = async (slug) => {
   const seller = await SellerRepository.findOne({
     storeSlug: slug,
     approvalStatus: "Approved",
-    isActive: true,
+    isActive: { $ne: false },
   })
     .select("-bankDetails -documents -commissionRate")
     .populate("user", "name avatar");

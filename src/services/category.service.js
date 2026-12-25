@@ -1,5 +1,6 @@
 import * as CategoryRepository from "../repositories/category.repository.js";
 import * as ProductRepository from "../repositories/product.repository.js";
+import * as SellerRepository from "../repositories/seller.repository.js";
 import * as BrandRepository from "../repositories/brand.repository.js";
 import { slugify } from "../utils/helpers/userHelpers.js";
 import {
@@ -262,7 +263,9 @@ export const getCategoryShop = async (slug, query) => {
     };
   }
 
-  const { category, children, filter: baseFilter } = scope;
+  const { category, children, filter: scopeFilter } = scope;
+  const activeSellerIds = await SellerRepository.findActiveApprovedIds();
+  const baseFilter = { ...scopeFilter, seller: { $in: activeSellerIds } };
   const { filter, minPrice, maxPrice } = await applyShopQueryFilters(baseFilter, query);
 
   const page = Math.max(1, parseInt(query.page, 10) || 1);
