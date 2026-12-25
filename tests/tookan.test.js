@@ -23,6 +23,8 @@ import {
   dispatchShipmentToTookan,
   handleTookanWebhook,
   processDeliveryOutbox,
+  checkDeliveryServiceability,
+  clearServiceabilityCache,
 } from "../src/services/tookan.service.js";
 import { rejectSellerShipment } from "../src/services/order.service.js";
 import { verifyTookanWebhook } from "../src/middlewares/tookanWebhook.middleware.js";
@@ -561,6 +563,89 @@ test("dispatchShipmentToTookan hydrates empty pickupAddress from live seller pro
     assert.equal(updated.tookan.pickupJobId, 920001);
     assert.equal(updated.tookan.deliveryJobId, 920002);
   } finally {
+    globalThis.fetch = origFetch;
+    Object.assign(appConfig.tookan, prevTookan);
+  }
+});
+
+test("checkDeliveryServiceability evaluates Tookan regions & active fleets accurately", async () => {
+  const prevTookan = { ...appConfig.tookan };
+  const origFetch = globalThis.fetch;
+
+  appConfig.tookan.enabled = true;
+  appConfig.tookan.apiKey = "test_api_key";
+  appConfig.tookan.baseUrl = "https://tookan.mock.local/v2";
+  clearServiceabilityCache();
+
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.endsWith("/view_teams")) {
+      return new Response(
+        JSON.stringify({
+          status: 200,
+          data: [{ team_id: 1699625, user_id: 1719130, team_name: "Nabugabo" }],
+        }),
+        { status: 200 }
+      );
+    }
+    if (u.endsWith("/view_regions")) {
+      return new Response(
+        JSON.stringify({
+          status: 200,
+          data: [
+            {
+              region_id: 55581,
+              region_name: "Nabugabo",
+              region_description: "Uganda",
+              region_data: [
+                { x: -1.2, y: 29.5 },
+                { x: -1.2, y: 35.0 },
+                { x: 4.2, y: 35.0 },
+                { x: 4.2, y: 29.5 },
+              ],
+            },
+          ],
+        }),
+        { status: 200 }
+      );
+    }
+    if (u.endsWith("/get_all_fleets")) {
+      return new Response(
+        JSON.stringify({
+          status: 200,
+          data: [
+            { fleet_id: 1, is_active: 1, is_available: 1, latitude: 0.32, longitude: 32.6 },
+            { fleet_id: 2, is_active: 1, is_available: 0, latitude: 0.34, longitude: 32.58 },
+          ],
+        }),
+        { status: 200 }
+      );
+    }
+    if (u.includes("nominatim.openstreetmap.org")) {
+      return new Response(
+        JSON.stringify([
+          { lat: "20.84", lon: "85.20", display_name: "Angul, 759125, India" },
+        ]),
+        { status: 200 }
+      );
+    }
+    return new Response(JSON.stringify({ status: 200, data: {} }), { status: 200 });
+  };
+
+  try {
+    const inside = await checkDeliveryServiceability({ query: "Ntinda" });
+    assert.equal(inside.serviceable, true);
+    assert.equal(inside.source, "tookan");
+    assert.equal(inside.regionName, "Nabugabo");
+    assert.equal(inside.activeRiders, 2);
+    assert.equal(inside.deliveryType, "Express Dispatch");
+
+    const outside = await checkDeliveryServiceability({ query: "759125" });
+    assert.equal(outside.serviceable, false);
+    assert.equal(outside.source, "tookan");
+    assert.match(outside.message, /Outside active Tookan delivery zone/);
+  } finally {
+    clearServiceabilityCache();
     globalThis.fetch = origFetch;
     Object.assign(appConfig.tookan, prevTookan);
   }

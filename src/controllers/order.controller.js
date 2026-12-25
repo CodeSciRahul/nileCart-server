@@ -1,5 +1,6 @@
 import { serviceHandler } from "../utils/helpers/controllerHelpers.js";
 import * as OrderService from "../services/order.service.js";
+import * as TookanService from "../services/tookan.service.js";
 
 export const placeOrder = serviceHandler(
   (req) =>
@@ -42,6 +43,10 @@ export const requestOrderReturn = serviceHandler(
 );
 
 export const getOrderSummary = serviceHandler(() => OrderService.getOrderSummary());
+
+export const checkDeliveryServiceability = serviceHandler((req) =>
+  TookanService.checkDeliveryServiceability(req.body || req.query || {})
+);
 
 export const getSellerOrders = serviceHandler((req) =>
   OrderService.getSellerOrders(req.seller._id, req.query)

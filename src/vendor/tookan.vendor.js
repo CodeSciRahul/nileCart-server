@@ -236,6 +236,12 @@ export const getAllFleets = (payload = {}) =>
 
 export const viewTeams = () => tookanRequest("/view_teams", {});
 
+export const viewRegions = ({ userId, regionId } = {}) =>
+  tookanRequest("/view_regions", {
+    ...(userId != null ? { user_id: String(userId) } : {}),
+    ...(regionId != null ? { region_id: Number(regionId) } : {}),
+  });
+
 export const getFareEstimate = (payload) =>
   tookanRequest("/get_fare_estimate", payload);
 

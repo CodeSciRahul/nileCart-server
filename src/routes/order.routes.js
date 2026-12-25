@@ -8,6 +8,7 @@ import {
   rescheduleCustomerShipment,
   requestOrderReturn,
   getOrderSummary,
+  checkDeliveryServiceability,
   getSellerOrders,
   getSellerOrderById,
   updateSellerOrderStatus,
@@ -21,6 +22,7 @@ import { protect, requireApprovedSeller } from "../middlewares/auth.middleware.j
 const router = Router();
 
 router.get("/summary", getOrderSummary);
+router.post("/delivery/check", checkDeliveryServiceability);
 
 router.get("/seller", protect, requireApprovedSeller, getSellerOrders);
 router.get("/seller/:id", protect, requireApprovedSeller, getSellerOrderById);

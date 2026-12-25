@@ -3,6 +3,8 @@ import { appConfig } from "../config/index.js";
 import * as ShipmentRepository from "../repositories/shipment.repository.js";
 import * as OrderRepository from "../repositories/order.repository.js";
 import * as SellerRepository from "../repositories/seller.repository.js";
+import * as ProductRepository from "../repositories/product.repository.js";
+import { FREE_SHIPPING_THRESHOLD } from "../utils/helpers/orderHelpers.js";
 import * as TookanWebhookEventRepository from "../repositories/tookanWebhookEvent.repository.js";
 import * as DeliveryOutboxRepository from "../repositories/deliveryOutbox.repository.js";
 import * as TookanVendor from "../vendor/tookan.vendor.js";
@@ -16,7 +18,87 @@ import * as OrderEmail from "./orderEmail.service.js";
 import * as CancellationEmail from "./cancellationEmail.service.js";
 
 const LOCATION_CACHE_TTL_MS = 15_000;
+const SERVICEABILITY_CACHE_TTL_MS = 120_000;
 const fleetLocationCache = new Map();
+const geocodeCache = new Map();
+let tookanCoverageCache = null;
+
+const UGANDA_KNOWN_LOCATIONS = {
+  kampala: { latitude: 0.3476, longitude: 32.5825, label: "Kampala, Uganda" },
+  ntinda: { latitude: 0.3547, longitude: 32.6129, label: "Ntinda, Kampala" },
+  nabugabo: { latitude: 0.3136, longitude: 32.5811, label: "Nabugabo, Kampala" },
+  kololo: { latitude: 0.3316, longitude: 32.5936, label: "Kololo, Kampala" },
+  nakasero: { latitude: 0.3204, longitude: 32.5806, label: "Nakasero, Kampala" },
+  bukoto: { latitude: 0.3493, longitude: 32.5983, label: "Bukoto, Kampala" },
+  bugolobi: { latitude: 0.3137, longitude: 32.6184, label: "Bugolobi, Kampala" },
+  makindye: { latitude: 0.2818, longitude: 32.5844, label: "Makindye, Kampala" },
+  kira: { latitude: 0.3976, longitude: 32.6391, label: "Kira, Wakiso" },
+  wakiso: { latitude: 0.4044, longitude: 32.4594, label: "Wakiso, Uganda" },
+  entebbe: { latitude: 0.0512, longitude: 32.4637, label: "Entebbe, Uganda" },
+  mukono: { latitude: 0.3533, longitude: 32.7553, label: "Mukono, Uganda" },
+  jinja: { latitude: 0.4244, longitude: 33.2041, label: "Jinja, Uganda" },
+  mbarara: { latitude: -0.6072, longitude: 30.6545, label: "Mbarara, Uganda" },
+  gulu: { latitude: 2.7724, longitude: 32.2881, label: "Gulu, Uganda" },
+  mbale: { latitude: 1.0644, longitude: 34.1794, label: "Mbale, Uganda" },
+  uganda: { latitude: 0.3476, longitude: 32.5825, label: "Kampala, Uganda" },
+  "256001": { latitude: 0.3136, longitude: 32.5811, label: "Kampala Central (256001)" },
+  "256002": { latitude: 0.3547, longitude: 32.6129, label: "Kampala Metro (256002)" },
+  "256003": { latitude: 0.3137, longitude: 32.6184, label: "Kampala East (256003)" },
+};
+
+const haversineKm = (lat1, lon1, lat2, lon2) => {
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+};
+
+export const isPointInPolygon = (latitude, longitude, polygon = []) => {
+  if (!Array.isArray(polygon) || polygon.length < 3) return false;
+  let inside = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const xi = Number(polygon[i]?.x ?? polygon[i]?.latitude ?? polygon[i]?.lat);
+    const yi = Number(polygon[i]?.y ?? polygon[i]?.longitude ?? polygon[i]?.lng);
+    const xj = Number(polygon[j]?.x ?? polygon[j]?.latitude ?? polygon[j]?.lat);
+    const yj = Number(polygon[j]?.y ?? polygon[j]?.longitude ?? polygon[j]?.lng);
+    if (![xi, yi, xj, yj].every(Number.isFinite)) continue;
+    const intersect =
+      yi > longitude !== yj > longitude &&
+      latitude < ((xj - xi) * (longitude - yi)) / (yj - yi || 1e-12) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+};
+
+const formatEtaRange = (daysMin, daysMax) => {
+  const now = new Date();
+  const addDays = (d) => {
+    const dt = new Date(now);
+    dt.setDate(dt.getDate() + d);
+    return dt;
+  };
+  const minDate = addDays(daysMin);
+  const maxDate = addDays(daysMax);
+  const fmt = (dt) =>
+    new Intl.DateTimeFormat("en-UG", {
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+      timeZone: "Africa/Kampala",
+    }).format(dt);
+
+  const minStr = fmt(minDate);
+  const maxStr = fmt(maxDate);
+  return {
+    minDate: minDate.toISOString(),
+    maxDate: maxDate.toISOString(),
+    label: minStr === maxStr ? minStr : `${minStr} – ${maxStr}`,
+  };
+};
 
 /**
  * Format a JS Date into Tookan's local datetime string (`YYYY-MM-DD HH:MM:SS`)
@@ -1217,4 +1299,310 @@ export const reconcileStaleShipments = async () => {
   }
 
   return { scanned: staleShipments.length, updated };
+};
+
+export const clearServiceabilityCache = () => {
+  tookanCoverageCache = null;
+  geocodeCache.clear();
+};
+
+const fetchTookanCoverageSnapshot = async () => {
+  if (
+    tookanCoverageCache &&
+    Date.now() - tookanCoverageCache.fetchedAt < SERVICEABILITY_CACHE_TTL_MS
+  ) {
+    return tookanCoverageCache;
+  }
+
+  const teamsRes = await TookanVendor.viewTeams();
+  const teams = Array.isArray(teamsRes?.data) ? teamsRes.data : [];
+  const defaultTeam =
+    teams.find(
+      (t) =>
+        appConfig.tookan.defaultTeamId &&
+        Number(t.team_id) === Number(appConfig.tookan.defaultTeamId)
+    ) || teams[0];
+
+  const userIds = [
+    ...new Set(teams.map((t) => t.user_id).filter((id) => id != null).map(String)),
+  ];
+
+  const [regionResults, fleetsRes] = await Promise.all([
+    Promise.all(
+      userIds.map((userId) =>
+        TookanVendor.viewRegions({ userId }).catch(() => ({ data: [] }))
+      )
+    ),
+    TookanVendor.getAllFleets({}).catch(() => ({ data: [] })),
+  ]);
+
+  const regionsMap = new Map();
+  for (const res of regionResults) {
+    const list = Array.isArray(res?.data) ? res.data : [];
+    for (const r of list) {
+      if (r?.region_id != null) {
+        regionsMap.set(String(r.region_id), r);
+      }
+    }
+  }
+
+  const fleets = Array.isArray(fleetsRes?.data) ? fleetsRes.data : [];
+  const snapshot = {
+    fetchedAt: Date.now(),
+    teams,
+    defaultTeam,
+    regions: Array.from(regionsMap.values()),
+    fleets,
+  };
+  tookanCoverageCache = snapshot;
+  return snapshot;
+};
+
+const geocodeDestinationQuery = async (rawQuery, regions = []) => {
+  const clean = String(rawQuery || "").trim();
+  if (!clean) return null;
+
+  const lower = clean.toLowerCase();
+  for (const [key, coords] of Object.entries(UGANDA_KNOWN_LOCATIONS)) {
+    if (lower === key || lower.includes(key)) {
+      return { ...coords, source: "uganda_directory" };
+    }
+  }
+
+  // Match explicit Tookan region name / description
+  const matchedByName = regions.find(
+    (r) =>
+      r.region_name?.toLowerCase() === lower ||
+      r.region_description?.toLowerCase() === lower
+  );
+  if (matchedByName && Array.isArray(matchedByName.region_data) && matchedByName.region_data.length) {
+    const pts = matchedByName.region_data;
+    const sum = pts.reduce(
+      (acc, p) => {
+        const x = Number(p.x ?? p.latitude ?? p.lat);
+        const y = Number(p.y ?? p.longitude ?? p.lng);
+        if (Number.isFinite(x) && Number.isFinite(y)) {
+          acc.lat += x;
+          acc.lng += y;
+          acc.n += 1;
+        }
+        return acc;
+      },
+      { lat: 0, lng: 0, n: 0 }
+    );
+    if (sum.n > 0) {
+      return {
+        latitude: sum.lat / sum.n,
+        longitude: sum.lng / sum.n,
+        label: matchedByName.region_name,
+        source: "tookan_region",
+      };
+    }
+  }
+
+  if (geocodeCache.has(lower)) {
+    return geocodeCache.get(lower);
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 2500);
+  try {
+    const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(
+      clean
+    )}`;
+    const res = await fetch(url, {
+      headers: {
+        "User-Agent": "NileCart/1.0 DeliveryServiceability",
+        Accept: "application/json",
+      },
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    const items = await res.json();
+    const first = Array.isArray(items) ? items[0] : null;
+    const lat = Number(first?.lat);
+    const lon = Number(first?.lon);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+
+    const resolved = {
+      latitude: lat,
+      longitude: lon,
+      label: first.display_name?.split(",").slice(0, 2).join(", ") || clean,
+      source: "geocoder",
+    };
+    geocodeCache.set(lower, resolved);
+    return resolved;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
+/**
+ * Check real-time delivery serviceability and ETA using Tookan teams,
+ * geofence regions (`view_regions`), and active courier fleet locations (`get_all_fleets`).
+ */
+export const checkDeliveryServiceability = async ({
+  query,
+  pincode,
+  latitude,
+  longitude,
+  productId,
+  sellerId,
+} = {}) => {
+  const inputQuery = String(query ?? pincode ?? "").trim();
+  const latNum = latitude != null && latitude !== "" ? Number(latitude) : NaN;
+  const lngNum = longitude != null && longitude !== "" ? Number(longitude) : NaN;
+  const hasExplicitCoords = Number.isFinite(latNum) && Number.isFinite(lngNum);
+
+  if (!inputQuery && !hasExplicitCoords) {
+    throw Object.assign(
+      new Error("Enter a delivery area, city, postal code, or share GPS coordinates"),
+      { statusCode: 400 }
+    );
+  }
+
+  let sellerPickupCoords = null;
+  try {
+    let resolvedSellerId = sellerId;
+    if (!resolvedSellerId && productId) {
+      const prod = await ProductRepository.findById(productId);
+      resolvedSellerId = prod?.seller;
+    }
+    if (resolvedSellerId) {
+      const seller = await SellerRepository.findById(resolvedSellerId);
+      const sCoords = seller?.address?.coordinates;
+      if (sCoords?.latitude != null && sCoords?.longitude != null) {
+        sellerPickupCoords = {
+          latitude: Number(sCoords.latitude),
+          longitude: Number(sCoords.longitude),
+        };
+      }
+    }
+  } catch {
+    /* optional enrichment */
+  }
+
+  if (!TookanVendor.isTookanConfigured()) {
+    const eta = formatEtaRange(1, 3);
+    return {
+      serviceable: true,
+      source: "standard",
+      locationLabel: inputQuery || "Uganda",
+      estimatedDeliveryText: `Estimated delivery by ${eta.label}`,
+      estimatedWindowLabel: eta.label,
+      minDate: eta.minDate,
+      maxDate: eta.maxDate,
+      deliveryType: "Standard Delivery",
+      codAvailable: true,
+      freeShippingThreshold: FREE_SHIPPING_THRESHOLD,
+      standardShippingFee: 79,
+    };
+  }
+
+  const coverage = await fetchTookanCoverageSnapshot();
+  const regionNames = coverage.regions
+    .map((r) => r.region_name)
+    .filter(Boolean);
+
+  const resolvedLocation = hasExplicitCoords
+    ? {
+        latitude: latNum,
+        longitude: lngNum,
+        label: inputQuery || `${latNum.toFixed(4)}, ${lngNum.toFixed(4)}`,
+        source: "coordinates",
+      }
+    : await geocodeDestinationQuery(inputQuery, coverage.regions);
+
+  if (!resolvedLocation) {
+    return {
+      serviceable: false,
+      unresolved: true,
+      source: "tookan",
+      locationLabel: inputQuery,
+      availableZones: regionNames,
+      message:
+        "Could not verify that address or postal code. Enter a city or area in Uganda (e.g. Kampala, Ntinda, Entebbe) or use GPS location.",
+      codAvailable: false,
+      freeShippingThreshold: FREE_SHIPPING_THRESHOLD,
+      standardShippingFee: 79,
+    };
+  }
+
+  const matchedRegion = coverage.regions.find((region) =>
+    isPointInPolygon(
+      resolvedLocation.latitude,
+      resolvedLocation.longitude,
+      region.region_data
+    )
+  );
+
+  if (coverage.regions.length > 0 && !matchedRegion) {
+    return {
+      serviceable: false,
+      source: "tookan",
+      locationLabel: resolvedLocation.label,
+      coordinates: {
+        latitude: resolvedLocation.latitude,
+        longitude: resolvedLocation.longitude,
+      },
+      availableZones: regionNames,
+      message: regionNames.length
+        ? `Outside active Tookan delivery zone (${resolvedLocation.label}). Active zones: ${regionNames.join(", ")}.`
+        : `Delivery is currently unavailable to ${resolvedLocation.label}.`,
+      codAvailable: false,
+      freeShippingThreshold: FREE_SHIPPING_THRESHOLD,
+      standardShippingFee: 79,
+    };
+  }
+
+  const activeFleets = coverage.fleets.filter((f) => Number(f.is_active) === 1);
+  const availableFleets = activeFleets.filter((f) => Number(f.is_available) === 1);
+
+  const nearbyFleets = activeFleets.filter((f) => {
+    const fLat = Number(f.latitude);
+    const fLng = Number(f.longitude);
+    if (!Number.isFinite(fLat) || !Number.isFinite(fLng)) return false;
+    return haversineKm(resolvedLocation.latitude, resolvedLocation.longitude, fLat, fLng) <= 30;
+  });
+
+  const referenceDistanceKm = sellerPickupCoords
+    ? haversineKm(
+        sellerPickupCoords.latitude,
+        sellerPickupCoords.longitude,
+        resolvedLocation.latitude,
+        resolvedLocation.longitude
+      )
+    : nearbyFleets.length > 0
+      ? 10
+      : 120;
+
+  const isExpress = nearbyFleets.length > 0 || referenceDistanceKm <= 30;
+  const eta = isExpress ? formatEtaRange(0, 1) : formatEtaRange(1, 3);
+
+  return {
+    serviceable: true,
+    source: "tookan",
+    locationLabel: resolvedLocation.label,
+    coordinates: {
+      latitude: resolvedLocation.latitude,
+      longitude: resolvedLocation.longitude,
+    },
+    regionId: matchedRegion?.region_id ?? null,
+    regionName: matchedRegion?.region_name || coverage.defaultTeam?.team_name || "Tookan Zone",
+    regionDescription: matchedRegion?.region_description || "Uganda",
+    teamId: coverage.defaultTeam?.team_id ?? null,
+    teamName: coverage.defaultTeam?.team_name ?? null,
+    activeRiders: nearbyFleets.length || activeFleets.length,
+    availableRiders: availableFleets.length,
+    deliveryType: isExpress ? "Express Dispatch" : "Standard Delivery",
+    estimatedDeliveryText: `Estimated delivery by ${eta.label}`,
+    estimatedWindowLabel: eta.label,
+    minDate: eta.minDate,
+    maxDate: eta.maxDate,
+    codAvailable: true,
+    freeShippingThreshold: FREE_SHIPPING_THRESHOLD,
+    standardShippingFee: 79,
+  };
 };
