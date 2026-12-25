@@ -2,6 +2,7 @@ import crypto from "crypto";
 import { appConfig } from "../config/index.js";
 import * as ShipmentRepository from "../repositories/shipment.repository.js";
 import * as OrderRepository from "../repositories/order.repository.js";
+import * as SellerRepository from "../repositories/seller.repository.js";
 import * as TookanWebhookEventRepository from "../repositories/tookanWebhookEvent.repository.js";
 import * as DeliveryOutboxRepository from "../repositories/deliveryOutbox.repository.js";
 import * as TookanVendor from "../vendor/tookan.vendor.js";
@@ -270,20 +271,103 @@ export const dispatchShipmentToTookan = async (
   }
 
   const order = await OrderRepository.findById(locked.order);
-  const tz = appConfig.tookan.timezoneMinutes;
-  const effectiveTeamId =
+
+  let effectiveTeamId =
     teamId || locked.tookan?.teamId || appConfig.tookan.defaultTeamId;
   const pickupOrderId = `${locked.shipmentNumber}-PU`;
   const deliveryOrderId = `${locked.shipmentNumber}-DL`;
 
-  const pickupAddrText = formatAddressString(locked.pickupAddress);
-  const deliveryAddrText = formatAddressString(locked.deliveryAddress);
+  let pickupAddrText = formatAddressString(locked.pickupAddress);
+  if (!pickupAddrText && locked.seller) {
+    const sellerDoc = await SellerRepository.findById(locked.seller).populate(
+      "user",
+      "name email mobileNumber"
+    );
+    const liveAddrText = formatAddressString(sellerDoc?.address);
+    if (liveAddrText) {
+      const coords = sellerDoc.address?.coordinates;
+      locked.pickupAddress = {
+        storeName: sellerDoc.storeName || locked.pickupAddress?.storeName,
+        contactName:
+          sellerDoc.user?.name ||
+          sellerDoc.storeName ||
+          locked.pickupAddress?.contactName,
+        mobileNumber:
+          sellerDoc.tookan?.pickupPhone ||
+          sellerDoc.user?.mobileNumber ||
+          locked.pickupAddress?.mobileNumber,
+        email: sellerDoc.user?.email || locked.pickupAddress?.email,
+        addressLine: sellerDoc.address?.addressLine,
+        city: sellerDoc.address?.city,
+        state: sellerDoc.address?.state,
+        country: sellerDoc.address?.country,
+        pincode: sellerDoc.address?.pincode,
+        ...(coords?.latitude != null && coords?.longitude != null
+          ? {
+              coordinates: {
+                latitude: coords.latitude,
+                longitude: coords.longitude,
+              },
+            }
+          : {}),
+      };
+      if (!effectiveTeamId && sellerDoc.tookan?.teamId) {
+        effectiveTeamId = sellerDoc.tookan.teamId;
+        locked.tookan.teamId = sellerDoc.tookan.teamId;
+      }
+      pickupAddrText = liveAddrText;
+    }
+  }
 
-  if (!pickupAddrText || !deliveryAddrText) {
+  let deliveryAddrText = formatAddressString(locked.deliveryAddress);
+  if (!deliveryAddrText && order?.shippingAddress) {
+    const shipAddr = order.shippingAddress;
+    const orderAddrText = formatAddressString(shipAddr);
+    if (orderAddrText) {
+      locked.deliveryAddress = {
+        ...locked.deliveryAddress,
+        fullName: shipAddr.fullName || locked.deliveryAddress?.fullName,
+        mobileNumber:
+          shipAddr.mobileNumber || locked.deliveryAddress?.mobileNumber,
+        addressLine: shipAddr.addressLine,
+        locality: shipAddr.locality,
+        city: shipAddr.city,
+        state: shipAddr.state,
+        country: shipAddr.country,
+        pincode: shipAddr.pincode,
+        ...(shipAddr.coordinates?.latitude != null &&
+        shipAddr.coordinates?.longitude != null
+          ? {
+              coordinates: {
+                latitude: shipAddr.coordinates.latitude,
+                longitude: shipAddr.coordinates.longitude,
+              },
+            }
+          : {}),
+      };
+      deliveryAddrText = orderAddrText;
+    }
+  }
+
+  const tz = appConfig.tookan.timezoneMinutes;
+
+  if (!pickupAddrText) {
+    const msg =
+      "Seller pickup address is missing. Add your store pickup address in Store Profile before requesting pickup.";
     locked.tookan.syncState = "failed";
-    locked.tookan.lastError = "Missing pickup or delivery address";
+    locked.tookan.lastError = msg;
     await locked.save();
-    throw Object.assign(new Error("Pickup and delivery addresses are required for dispatch"), {
+    throw Object.assign(new Error(msg), {
+      statusCode: 400,
+    });
+  }
+
+  if (!deliveryAddrText) {
+    const msg = "Customer delivery address is missing for this order.";
+    locked.tookan.syncState = "failed";
+    locked.tookan.lastError = msg;
+    await locked.save();
+    throw Object.assign(new Error(msg), {
       statusCode: 400,
     });
   }

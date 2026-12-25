@@ -452,3 +452,116 @@ test("Multi-seller checkout creates per-seller Shipments, dispatches Tookan, han
     Object.assign(appConfig.tookan, prevTookan);
   }
 });
+
+test("dispatchShipmentToTookan hydrates empty pickupAddress from live seller profile and surfaces clear error if still missing", async () => {
+  const prevTookan = { ...appConfig.tookan };
+  const origFetch = globalThis.fetch;
+
+  appConfig.tookan.enabled = true;
+  appConfig.tookan.apiKey = "test_api_key";
+  appConfig.tookan.baseUrl = "https://tookan.mock.local/v2";
+
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.endsWith("/create_multiple_tasks")) {
+      return new Response(
+        JSON.stringify({
+          status: 200,
+          message: "Successful",
+          data: {
+            pickups: [{ job_id: 920001, job_hash: "pu_h", job_token: "rel_920001" }],
+            deliveries: [{ job_id: 920002, job_hash: "dl_h", job_token: "rel_920001" }],
+          },
+        }),
+        { status: 200 }
+      );
+    }
+    return new Response(JSON.stringify({ status: 200, data: {} }), { status: 200 });
+  };
+
+  try {
+    const suffix = Date.now();
+    const customer = await User.create({
+      name: "Buyer",
+      email: `buyer-addr-${suffix}@test.local`,
+      mobileNumber: `+256700${String(suffix).slice(-6)}`,
+      role: "customer",
+    });
+    const sellerUser = await User.create({
+      name: "Seller Owner",
+      email: `seller-addr-${suffix}@test.local`,
+      mobileNumber: `+256701${String(suffix).slice(-6)}`,
+      role: "seller",
+    });
+    createdIds.users.push(customer._id, sellerUser._id);
+
+    const seller = await Seller.create({
+      user: sellerUser._id,
+      storeName: `Empty Addr Store ${suffix}`,
+      storeSlug: `empty-addr-${suffix}`,
+      nationalId: `NIN-ADDR-${suffix}`,
+      address: { addressLine: "", city: "", state: "", country: "", pincode: "" },
+      bankDetails: {
+        accountHolderName: "Seller",
+        accountNumber: "111",
+        ifscCode: "BANK1",
+      },
+      approvalStatus: "Approved",
+    });
+    createdIds.sellers.push(seller._id);
+
+    const order = await Order.create({
+      user: customer._id,
+      orderNumber: `NC-ADDR-${suffix}`,
+      items: [],
+      paymentMethod: "cod",
+      subtotal: 5000,
+      total: 5000,
+      shippingAddress: {
+        fullName: "Buyer",
+        mobileNumber: "0700000000",
+        addressLine: "Plot 10",
+        city: "Kampala",
+        country: "Uganda",
+        pincode: "256001",
+      },
+    });
+    createdIds.orders.push(order._id);
+
+    const shipment = await Shipment.create({
+      shipmentNumber: `NC-ADDR-${suffix}-S1`,
+      order: order._id,
+      seller: seller._id,
+      status: "packed",
+      pickupAddress: { storeName: seller.storeName, addressLine: "", city: "" },
+      deliveryAddress: order.shippingAddress,
+    });
+    createdIds.shipments.push(shipment._id);
+
+    await assert.rejects(
+      async () => dispatchShipmentToTookan(shipment._id),
+      /Seller pickup address is missing/
+    );
+
+    seller.address = {
+      addressLine: "Plot 42 Kampala Rd",
+      city: "Kampala",
+      state: "Central",
+      country: "Uganda",
+      pincode: "256001",
+    };
+    await seller.save();
+
+    const result = await dispatchShipmentToTookan(shipment._id);
+    assert.equal(result.created, true);
+
+    const updated = await Shipment.findById(shipment._id);
+    assert.equal(updated.pickupAddress.addressLine, "Plot 42 Kampala Rd");
+    assert.equal(updated.pickupAddress.city, "Kampala");
+    assert.equal(updated.tookan.pickupJobId, 920001);
+    assert.equal(updated.tookan.deliveryJobId, 920002);
+  } finally {
+    globalThis.fetch = origFetch;
+    Object.assign(appConfig.tookan, prevTookan);
+  }
+});
