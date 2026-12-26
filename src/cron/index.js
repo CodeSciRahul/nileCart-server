@@ -4,9 +4,11 @@ import {
   processDeliveryOutbox,
   reconcileStaleShipments,
 } from "../services/tookan.service.js";
+import { processMatureLedgerEntries } from "../services/payout.service.js";
 
 let reminderTimer = null;
 let tookanTimer = null;
+let payoutTimer = null;
 
 /**
  * Lightweight in-process scheduler for payment pending reminders (F5)
@@ -64,6 +66,31 @@ export const startCronJobs = () => {
       `[cron] Tookan delivery outbox & reconciliation job started (every ${tookanMinutes}m)`
     );
   }
+
+  if (!payoutTimer) {
+    const payoutMinutes = Number(appConfig.payout?.reconcileCheckMinutes) || 5;
+    const payoutIntervalMs = Math.max(1, payoutMinutes) * 60 * 1000;
+
+    const payoutTick = async () => {
+      try {
+        const res = await processMatureLedgerEntries();
+        if (res.unlockedCount > 0 || res.reconciledTransfers > 0) {
+          console.log(
+            `[cron] payout sync: unlocked=${res.unlockedCount}, reconciledTransfers=${res.reconciledTransfers}`
+          );
+        }
+      } catch (err) {
+        console.error("[cron] payout job failed:", err.message || err);
+      }
+    };
+
+    payoutTimer = setInterval(payoutTick, payoutIntervalMs);
+    if (typeof payoutTimer.unref === "function") payoutTimer.unref();
+
+    console.log(
+      `[cron] Seller payout maturity & transfer reconciliation job started (every ${payoutMinutes}m)`
+    );
+  }
 };
 
 export const stopCronJobs = () => {
@@ -74,5 +101,9 @@ export const stopCronJobs = () => {
   if (tookanTimer) {
     clearInterval(tookanTimer);
     tookanTimer = null;
+  }
+  if (payoutTimer) {
+    clearInterval(payoutTimer);
+    payoutTimer = null;
   }
 };

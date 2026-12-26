@@ -16,6 +16,7 @@ import {
 } from "../utils/helpers/shipmentHelpers.js";
 import * as OrderEmail from "./orderEmail.service.js";
 import * as CancellationEmail from "./cancellationEmail.service.js";
+import * as PayoutService from "./payout.service.js";
 
 const LOCATION_CACHE_TTL_MS = 15_000;
 const SERVICEABILITY_CACHE_TTL_MS = 120_000;
@@ -1041,6 +1042,31 @@ export const applyTookanTaskUpdate = async (
   const updatedOrder = await syncParentOrderFromShipments(shipment.order, {
     note: `Shipment ${shipment.shipmentNumber}: ${nextStatus}`,
   });
+
+  if (nextStatus === "delivered" && shipment.type === "forward") {
+    try {
+      await PayoutService.recordShipmentDeliveredEarning(shipment);
+    } catch (ledgerErr) {
+      console.error("[tookan] Failed to accrue delivered seller earning:", ledgerErr.message);
+    }
+  }
+
+  if (nextStatus === "returned" && shipment.type === "return") {
+    try {
+      const forwardShipments = await ShipmentRepository.findByOrder(shipment.order, {
+        seller: shipment.seller,
+        type: "forward",
+      });
+      for (const fwd of forwardShipments) {
+        await PayoutService.recordShipmentReturnClawback(
+          fwd._id,
+          shipment.returnReason || "Returned via Tookan"
+        );
+      }
+    } catch (clawErr) {
+      console.error("[tookan] Failed to record return clawback:", clawErr.message);
+    }
+  }
 
   if (nextStatus === "delivery_failed" && updatedOrder) {
     await CancellationEmail.notifyCodRefusal(updatedOrder, {

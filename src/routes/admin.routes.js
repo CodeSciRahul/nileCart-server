@@ -90,6 +90,16 @@ import {
   toggleBrandStatus,
   deleteBrand,
 } from "../controllers/brand.controller.js";
+import {
+  getAdminPayoutSummary,
+  listEligibleSellerPayouts,
+  listAdminPayouts,
+  listCodPendingShipments,
+  previewSellerPayout,
+  executeSellerPayout,
+  retryPayout,
+  markShipmentCodSettled,
+} from "../controllers/payout.controller.js";
 import { protect, authorize } from "../middlewares/auth.middleware.js";
 
 const router = Router();
@@ -118,6 +128,15 @@ router.post("/shipments/:id/assign", assignShipmentAgent);
 router.post("/shipments/:id/re-autoassign", reAutoAssignShipment);
 router.post("/shipments/:id/cancel-task", cancelShipmentTask);
 router.post("/shipments/:shipmentId/approve-return", approveReturnShipment);
+router.patch("/shipments/:id/cod-settle", markShipmentCodSettled);
+
+router.get("/payouts/summary", getAdminPayoutSummary);
+router.get("/payouts/eligible", listEligibleSellerPayouts);
+router.get("/payouts/cod-pending", listCodPendingShipments);
+router.get("/payouts", listAdminPayouts);
+router.get("/payouts/sellers/:sellerId/preview", previewSellerPayout);
+router.post("/payouts/sellers/:sellerId/pay", executeSellerPayout);
+router.post("/payouts/:id/retry", retryPayout);
 
 router.get("/tookan/teams", getTookanTeams);
 router.get("/tookan/agents", getTookanAgents);

@@ -4,6 +4,7 @@ import * as OrderRepository from "../repositories/order.repository.js";
 import * as CouponRepository from "../repositories/coupon.repository.js";
 import * as BannerRepository from "../repositories/banner.repository.js";
 import * as ProductRepository from "../repositories/product.repository.js";
+import * as EarningsAnalyticsService from "./earningsAnalytics.service.js";
 import { createError } from "../utils/AppError.js";
 
 export const getAdminStats = async () => {
@@ -17,6 +18,7 @@ export const getAdminStats = async () => {
     activeCoupons,
     activeBanners,
     totalOrders,
+    earnings,
   ] = await Promise.all([
     SellerRepository.countDocuments({ approvalStatus: "Pending" }),
     SellerRepository.countDocuments({ approvalStatus: "Approved" }),
@@ -24,6 +26,7 @@ export const getAdminStats = async () => {
     CouponRepository.find({ isActive: true }).countDocuments(),
     BannerRepository.find({ isActive: true }).countDocuments(),
     OrderRepository.countDocuments({}),
+    EarningsAnalyticsService.getAdminEarningsAnalytics(),
   ]);
 
   return {
@@ -35,6 +38,7 @@ export const getAdminStats = async () => {
       activeBanners,
       totalOrders,
     },
+    earnings,
   };
 };
 
@@ -42,7 +46,7 @@ export const getSellerStats = async (sellerId) => {
   const productIds = await ProductRepository.findBySeller(sellerId).select("_id");
   const ids = productIds.map((p) => p._id);
 
-  const [productCount, totalOrders, pendingOrders] = await Promise.all([
+  const [productCount, totalOrders, pendingOrders, earnings] = await Promise.all([
     ProductRepository.countDocuments({ seller: sellerId, isActive: true }),
     ids.length
       ? OrderRepository.countDocuments({ "items.product": { $in: ids } })
@@ -53,10 +57,12 @@ export const getSellerStats = async (sellerId) => {
           orderStatus: { $in: ["placed", "confirmed", "packed", "shipped"] },
         })
       : Promise.resolve(0),
+    EarningsAnalyticsService.getSellerEarningsAnalytics(sellerId, ids),
   ]);
 
   return {
     stats: { productCount, totalOrders, pendingOrders },
+    earnings,
   };
 };
 

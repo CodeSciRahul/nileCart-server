@@ -30,6 +30,16 @@ export const appConfig = {
       Number(process.env.PAYMENT_REMINDER_CHECK_MINUTES) || 5,
   },
 
+  payout: {
+    holdDays: Number(process.env.PAYOUT_HOLD_DAYS ?? 7),
+    feeBearer: trim(process.env.PAYOUT_FEE_BEARER) || "platform",
+    minAmount: Number(process.env.PAYOUT_MIN_AMOUNT ?? 10000),
+    requireCodRemittance:
+      process.env.PAYOUT_REQUIRE_COD_REMITTANCE !== "false",
+    reconcileCheckMinutes:
+      Number(process.env.PAYOUT_RECONCILE_CHECK_MINUTES) || 5,
+  },
+
   mongodb: {
     uri: trim(process.env.MONGODB_URI),
   },
