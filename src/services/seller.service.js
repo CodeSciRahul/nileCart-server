@@ -16,6 +16,51 @@ import {
 import { createError } from "../utils/AppError.js";
 import * as SellerEmail from "./sellerEmail.service.js";
 
+const normalizeUgandaMsisdn = (raw) => {
+  const digits = String(raw || "").replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.startsWith("256")) return digits;
+  if (digits.startsWith("0") && digits.length >= 10) return `256${digits.slice(1)}`;
+  if (digits.length === 9 && digits.startsWith("7")) return `256${digits}`;
+  return digits;
+};
+
+const normalizePayoutProfile = (rawProfile, legacyBankDetails, sellerName) => {
+  if (!rawProfile && !legacyBankDetails) return undefined;
+  const method = rawProfile?.method === "bank" ? "bank" : "mobile_money";
+
+  if (method === "mobile_money" && rawProfile) {
+    return {
+      method: "mobile_money",
+      currency: "UGX",
+      network: String(rawProfile.network || "").toUpperCase().trim(),
+      phoneNumber: normalizeUgandaMsisdn(rawProfile.phoneNumber),
+      accountHolderName:
+        rawProfile.accountHolderName?.trim() ||
+        legacyBankDetails?.accountHolderName?.trim() ||
+        sellerName ||
+        "",
+    };
+  }
+
+  const bankSource = rawProfile || {};
+  return {
+    method: "bank",
+    currency: "UGX",
+    bankCode: bankSource.bankCode?.trim() || legacyBankDetails?.ifscCode?.trim() || "",
+    bankName: bankSource.bankName?.trim() || "",
+    branchCode: bankSource.branchCode?.trim() || "",
+    branchName: bankSource.branchName?.trim() || "",
+    accountNumber:
+      bankSource.accountNumber?.trim() || legacyBankDetails?.accountNumber?.trim() || "",
+    accountHolderName:
+      bankSource.accountHolderName?.trim() ||
+      legacyBankDetails?.accountHolderName?.trim() ||
+      sellerName ||
+      "",
+  };
+};
+
 export const applyForSeller = async (user, body) => {
   if (user.role === "admin") {
     throw createError("Admin accounts cannot apply as sellers", 400);
@@ -38,6 +83,7 @@ export const applyForSeller = async (user, body) => {
     nationalId,
     address,
     bankDetails,
+    payoutProfile,
     documents,
     logo,
     banner,
@@ -94,6 +140,12 @@ export const applyForSeller = async (user, body) => {
     throw createError("A store with a similar name already exists");
   }
 
+  const normalizedPayout = normalizePayoutProfile(
+    payoutProfile,
+    bankDetails,
+    name.trim()
+  );
+
   const seller = await SellerRepository.create({
     user: user._id,
     storeName: storeName.trim(),
@@ -102,6 +154,7 @@ export const applyForSeller = async (user, body) => {
     tinNumber,
     address,
     bankDetails,
+    ...(normalizedPayout ? { payoutProfile: normalizedPayout } : {}),
     nationalId: nationalId.trim(),
     documents: normalizeSellerDocuments(documents),
     logo: normalizeStoredImage(logo),
@@ -127,6 +180,7 @@ export const updateMySellerProfile = async (seller, body) => {
       "tinNumber",
       "address",
       "bankDetails",
+      "payoutProfile",
       "documents",
       "logo",
       "banner",
@@ -179,6 +233,15 @@ export const updateMySellerProfile = async (seller, body) => {
         return;
       }
 
+      if (field === "payoutProfile") {
+        seller.payoutProfile = normalizePayoutProfile(
+          body.payoutProfile,
+          body.bankDetails ?? seller.bankDetails,
+          seller.storeName
+        );
+        return;
+      }
+
       seller[field] = body[field];
     });
 
@@ -193,6 +256,7 @@ export const updateMySellerProfile = async (seller, body) => {
       "description",
       "address",
       "bankDetails",
+      "payoutProfile",
       "documents",
     ];
 
@@ -209,8 +273,21 @@ export const updateMySellerProfile = async (seller, body) => {
         return;
       }
 
+      if (field === "payoutProfile") {
+        seller.payoutProfile = normalizePayoutProfile(
+          body.payoutProfile,
+          body.bankDetails ?? seller.bankDetails,
+          seller.storeName
+        );
+        return;
+      }
+
       seller[field] = body[field];
     });
+
+    if (body.bankDetails !== undefined && body.payoutProfile === undefined && !seller.payoutProfile?.accountNumber && !seller.payoutProfile?.phoneNumber) {
+      seller.payoutProfile = normalizePayoutProfile(null, body.bankDetails, seller.storeName);
+    }
 
     if (body.pickupPhone !== undefined || body.tookan?.pickupPhone !== undefined) {
       const nextPhone = String(
@@ -304,7 +381,7 @@ export const getSellerBySlug = async (slug) => {
     approvalStatus: "Approved",
     isActive: { $ne: false },
   })
-    .select("-bankDetails -documents -commissionRate")
+    .select("-bankDetails -payoutProfile -documents -commissionRate")
     .populate("user", "name avatar");
 
   if (!seller) throw createError("Store not found", 404);

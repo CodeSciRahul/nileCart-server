@@ -8,6 +8,7 @@ import {
   getSellerById,
 } from "../controllers/seller.controller.js";
 import { getSellerStats } from "../controllers/admin.controller.js";
+import { getMySellerEarnings } from "../controllers/payout.controller.js";
 import { protect, authorize, requireSellerProfile, requireApprovedSeller } from "../middlewares/auth.middleware.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 
@@ -33,6 +34,7 @@ router.post("/apply", protect, authorize("seller"), applyForSeller);
 router.get("/me/profile", protect, requireSellerProfile, getMySellerProfile);
 router.patch("/me/profile", protect, requireSellerProfile, updateMySellerProfile);
 router.get("/me/stats", protect, requireApprovedSeller, getSellerStats);
+router.get("/me/earnings", protect, requireApprovedSeller, getMySellerEarnings);
 router.get("/:slugOrId", getSellerBySlugOrId);
 
 export default router;

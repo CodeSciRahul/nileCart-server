@@ -286,7 +286,11 @@ export const getIncompleteSellerProfileFields = (seller) => {
   if (!seller?.logo?.url && !seller?.logo?.key) incomplete.push("Store logo");
   if (!seller?.banner?.url && !seller?.banner?.key) incomplete.push("Store banner");
   if (!seller?.description?.trim()) incomplete.push("Store description");
-  if (!seller?.bankDetails?.accountNumber) incomplete.push("Bank payout details");
+  const hasPayout =
+    Boolean(seller?.payoutProfile?.phoneNumber && seller?.payoutProfile?.network) ||
+    Boolean(seller?.payoutProfile?.accountNumber && seller?.payoutProfile?.bankCode) ||
+    Boolean(seller?.bankDetails?.accountNumber);
+  if (!hasPayout) incomplete.push("Payout account / Mobile Money details");
   if (!seller?.address?.addressLine) incomplete.push("Store address");
   return incomplete;
 };

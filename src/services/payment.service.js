@@ -21,6 +21,7 @@ import { isFlutterwaveV3Configured } from "../vendor/flutterwave.vendor.js";
 import { createError } from "../utils/AppError.js";
 import * as OrderEmail from "./orderEmail.service.js";
 import * as PaymentEmail from "./paymentEmail.service.js";
+import * as PayoutService from "./payout.service.js";
 
 const buildRedirectUrl = () =>
   `${appConfig.storefrontUrl.replace(/\/$/, "")}/checkout/payment/callback`;
@@ -280,6 +281,16 @@ export const handleFlutterwaveWebhook = async (payload) => {
 
   if (duplicate) {
     return { __rawResponse: true, status: 200, body: { received: true, duplicate: true } };
+  }
+
+  if (String(eventType).toLowerCase() === "transfer.completed") {
+    try {
+      const transferResult = await PayoutService.handleTransferWebhook(payload);
+      return { __rawResponse: true, status: 200, body: transferResult };
+    } catch (err) {
+      console.error("[webhook] Transfer processing error:", err.message);
+      return { __rawResponse: true, status: 200, body: { received: true, error: err.message } };
+    }
   }
 
   const completedEvents = new Set(["charge.completed", "charge.succeeded"]);

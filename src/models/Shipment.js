@@ -155,6 +155,19 @@ const shipmentSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    codSettled: {
+      type: Boolean,
+      default: false,
+    },
+    codSettledAt: Date,
+    codSettledBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+    },
+    codRemittanceNote: {
+      type: String,
+      trim: true,
+    },
     attemptCount: {
       type: Number,
       default: 0,

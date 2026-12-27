@@ -423,6 +423,125 @@ export const resolveBankAccount = async ({ accountNumber, accountBank }) =>
   );
 
 // ---------------------------------------------------------------------------
+// Payouts & Transfers (Flutterwave v3 — UGX Mobile Money & Bank Transfers)
+// ---------------------------------------------------------------------------
+
+/**
+ * List Flutterwave wallet balances across currencies (v3).
+ */
+export const fetchWalletBalances = async () => {
+  assertFlutterwaveConfigured();
+  return flutterwaveV3Request({
+    method: "GET",
+    path: "balances",
+  });
+};
+
+/**
+ * List supported banks for a country (e.g. "UG" for Uganda) — v3.
+ */
+export const getCountryBanks = async (country = "UG") => {
+  assertFlutterwaveConfigured();
+  return flutterwaveV3Request({
+    method: "GET",
+    path: `banks/${encodeURIComponent(String(country).toUpperCase())}`,
+  });
+};
+
+/**
+ * List branches for a bank ID (required for certain Uganda bank payouts) — v3.
+ */
+export const getBankBranches = async (bankId) => {
+  assertFlutterwaveConfigured();
+  return flutterwaveV3Request({
+    method: "GET",
+    path: `banks/${encodeURIComponent(String(bankId))}/branches`,
+  });
+};
+
+/**
+ * Query Flutterwave transfer fee before initiating payout — v3.
+ */
+export const getTransferFee = async ({
+  amount,
+  currency = "UGX",
+  type = "mobilemoney",
+}) => {
+  assertFlutterwaveConfigured();
+  return flutterwaveV3Request({
+    method: "GET",
+    path: "transfers/fee",
+    query: {
+      amount: Math.round(Number(amount)),
+      currency,
+      type,
+    },
+  });
+};
+
+/**
+ * Initiate a single UGX bank or Mobile Money payout via Flutterwave v3 Transfers.
+ */
+export const initiateTransfer = async ({
+  accountBank,
+  accountNumber,
+  amount,
+  currency = "UGX",
+  beneficiaryName,
+  narration,
+  reference,
+  destinationBranchCode,
+  debitCurrency = "UGX",
+  callbackUrl,
+  meta,
+}) => {
+  assertFlutterwaveConfigured();
+
+  return flutterwaveV3Request({
+    method: "POST",
+    path: "transfers",
+    body: {
+      account_bank: String(accountBank),
+      account_number: String(accountNumber),
+      amount: Math.round(Number(amount)),
+      currency,
+      narration: narration || "NileCart seller payout",
+      reference,
+      debit_currency: debitCurrency,
+      ...(beneficiaryName ? { beneficiary_name: beneficiaryName } : {}),
+      ...(destinationBranchCode
+        ? { destination_branch_code: String(destinationBranchCode) }
+        : {}),
+      ...(callbackUrl ? { callback_url: callbackUrl } : {}),
+      ...(meta ? { meta } : {}),
+    },
+  });
+};
+
+/**
+ * Retrieve a single transfer by Flutterwave transfer ID for reconciliation — v3.
+ */
+export const getTransfer = async (transferId) => {
+  assertFlutterwaveConfigured();
+  return flutterwaveV3Request({
+    method: "GET",
+    path: `transfers/${encodeURIComponent(String(transferId))}`,
+  });
+};
+
+/**
+ * List recent transfers (v3).
+ */
+export const listTransfers = async (query = {}) => {
+  assertFlutterwaveConfigured();
+  return flutterwaveV3Request({
+    method: "GET",
+    path: "transfers",
+    query,
+  });
+};
+
+// ---------------------------------------------------------------------------
 // Capability probe — useful for health checks / startup logs
 // ---------------------------------------------------------------------------
 

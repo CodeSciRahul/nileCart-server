@@ -16,6 +16,7 @@ import { isFlutterwaveV3Configured } from "../vendor/flutterwave.vendor.js";
 import { createError } from "../utils/AppError.js";
 import * as OrderEmail from "./orderEmail.service.js";
 import * as CancellationEmail from "./cancellationEmail.service.js";
+import * as PayoutService from "./payout.service.js";
 
 const attachShipmentsToOrders = async (orders = [], sellerId = null) => {
   if (!orders.length) return orders;
@@ -766,6 +767,11 @@ export const updateSellerOrderStatus = async (sellerId, orderId, { status, note 
       source: "seller",
     });
     await sellerShipment.save();
+    if (mapped === "delivered" && sellerShipment.type === "forward") {
+      await PayoutService.recordShipmentDeliveredEarning(sellerShipment).catch((err) =>
+        console.error("[sellerStatus] Ledger accrual warn:", err.message)
+      );
+    }
     const updatedOrder = await TookanService.syncParentOrderFromShipments(order._id, {
       note: note || `Status updated to ${status} by seller`,
     });
@@ -846,7 +852,32 @@ export const updateAdminOrderStatus = async (orderId, { status, note }) => {
     note: note || `Status updated to ${status} by admin`,
   });
 
-  if (status === "delivered") order.deliveredAt = new Date();
+  if (status === "delivered") {
+    order.deliveredAt = new Date();
+    const forwardShipments = await ShipmentRepository.findByOrder(order._id, {
+      type: "forward",
+    });
+    for (const shipment of forwardShipments) {
+      if (shipment.status !== "delivered" && shipment.status !== "cancelled") {
+        shipment.status = "delivered";
+        shipment.deliveredAt = new Date();
+        if (order.paymentMethod === "cod" && shipment.codAmount > 0) {
+          shipment.codCollected = true;
+        }
+        shipment.statusHistory.push({
+          status: "delivered",
+          note: note || "Marked delivered by admin",
+          source: "admin",
+        });
+        await shipment.save();
+      }
+      if (shipment.status === "delivered") {
+        await PayoutService.recordShipmentDeliveredEarning(shipment).catch((err) =>
+          console.error("[adminDelivered] Ledger accrual warn:", err.message)
+        );
+      }
+    }
+  }
   if (status === "cancelled") {
     order.cancelledAt = new Date();
     order.cancelReason = note || order.cancelReason || "Cancelled by admin";
