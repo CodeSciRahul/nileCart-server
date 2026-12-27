@@ -11,6 +11,11 @@ import * as FlutterwaveService from "./flutterwave.service.js";
 import * as PaymentEmail from "./paymentEmail.service.js";
 import { createError } from "../utils/AppError.js";
 
+const unwrapFlwData = (res) =>
+  res && typeof res === "object" && !Array.isArray(res) && "data" in res
+    ? res.data
+    : res;
+
 const generatePayoutNumber = () => {
   const ts = Date.now().toString(36).toUpperCase();
   const rand = crypto.randomBytes(2).toString("hex").toUpperCase();
@@ -297,8 +302,9 @@ export const processMatureLedgerEntries = async () => {
     for (const payout of processingPayouts) {
       try {
         const res = await FlutterwaveService.getTransfer(payout.flutterwave.transferId);
-        if (res?.data) {
-          await applyTransferOutcome(payout, res.data);
+        const data = unwrapFlwData(res);
+        if (data && typeof data === "object") {
+          await applyTransferOutcome(payout, data);
           reconciledTransfers += 1;
         }
       } catch (err) {
@@ -444,7 +450,8 @@ export const handleTransferWebhook = async (payload = {}) => {
   if (transferId && FlutterwaveService.getFlutterwaveCapabilities().v3) {
     try {
       const verifyRes = await FlutterwaveService.getTransfer(transferId);
-      if (verifyRes?.data) verifiedData = verifyRes.data;
+      const unwrapped = unwrapFlwData(verifyRes);
+      if (unwrapped && typeof unwrapped === "object") verifiedData = unwrapped;
     } catch (err) {
       console.warn("[payout webhook] verifyTransfer fallback:", err.message);
     }
@@ -470,7 +477,8 @@ const quoteTransferFee = async (amount, method) => {
       currency: "UGX",
       type,
     });
-    const first = Array.isArray(res?.data) ? res.data[0] : res?.data;
+    const unwrapped = unwrapFlwData(res);
+    const first = Array.isArray(unwrapped) ? unwrapped[0] : unwrapped;
     const fee = Number(first?.fee || 0);
     return Number.isFinite(fee) ? Math.max(0, Math.round(fee)) : 0;
   } catch {
@@ -482,7 +490,8 @@ const getUgxWalletBalance = async () => {
   if (!FlutterwaveService.getFlutterwaveCapabilities().v3) return null;
   try {
     const res = await FlutterwaveService.fetchWalletBalances();
-    const list = Array.isArray(res?.data) ? res.data : [];
+    const unwrapped = unwrapFlwData(res);
+    const list = Array.isArray(unwrapped) ? unwrapped : [];
     const ugx = list.find((b) => String(b.currency).toUpperCase() === "UGX");
     return ugx || null;
   } catch {
@@ -493,9 +502,14 @@ const getUgxWalletBalance = async () => {
 export const getAdminPayoutSummary = async () => {
   await processMatureLedgerEntries();
 
+  const existingSellerIds = (
+    await SellerRepository.find({}).select("_id").lean()
+  ).map((s) => s._id);
+
   const [ledgerAgg, payoutAgg, walletBalances, pendingCodShipments] =
     await Promise.all([
       SellerLedgerRepository.aggregate([
+        { $match: { seller: { $in: existingSellerIds } } },
         {
           $group: {
             _id: { status: "$status", codSettled: "$codSettled" },
@@ -507,6 +521,7 @@ export const getAdminPayoutSummary = async () => {
         },
       ]),
       PayoutRepository.aggregate([
+        { $match: { seller: { $in: existingSellerIds } } },
         {
           $group: {
             _id: "$status",
@@ -520,7 +535,8 @@ export const getAdminPayoutSummary = async () => {
         if (!FlutterwaveService.getFlutterwaveCapabilities().v3) return [];
         try {
           const res = await FlutterwaveService.fetchWalletBalances();
-          return Array.isArray(res?.data) ? res.data : [];
+          const unwrapped = unwrapFlwData(res);
+          return Array.isArray(unwrapped) ? unwrapped : [];
         } catch {
           return [];
         }
@@ -528,6 +544,7 @@ export const getAdminPayoutSummary = async () => {
       ShipmentRepository.countDocuments({
         type: "forward",
         status: "delivered",
+        seller: { $in: existingSellerIds },
         codAmount: { $gt: 0 },
         codSettled: { $ne: true },
       }),
@@ -590,99 +607,122 @@ export const getEligibleSellerPayouts = async () => {
   await processMatureLedgerEntries();
 
   const minAmount = Number(appConfig.payout?.minAmount ?? 10000);
-  const rows = await SellerLedgerRepository.aggregate([
-    {
-      $match: {
-        status: { $in: ["available", "pending_hold", "locked"] },
-      },
-    },
-    {
-      $group: {
-        _id: "$seller",
-        availableNet: {
-          $sum: { $cond: [{ $eq: ["$status", "available"] }, "$netAmount", 0] },
-        },
-        availableGross: {
-          $sum: { $cond: [{ $eq: ["$status", "available"] }, "$grossAmount", 0] },
-        },
-        availableCommission: {
-          $sum: {
-            $cond: [{ $eq: ["$status", "available"] }, "$commissionAmount", 0],
-          },
-        },
-        availableCount: {
-          $sum: { $cond: [{ $eq: ["$status", "available"] }, 1, 0] },
-        },
-        pendingHoldNet: {
-          $sum: {
-            $cond: [
-              {
-                $and: [
-                  { $eq: ["$status", "pending_hold"] },
-                  { $eq: ["$codSettled", true] },
-                ],
-              },
-              "$netAmount",
-              0,
-            ],
-          },
-        },
-        codUnsettledNet: {
-          $sum: {
-            $cond: [
-              {
-                $and: [
-                  { $eq: ["$status", "pending_hold"] },
-                  { $eq: ["$codSettled", false] },
-                ],
-              },
-              "$netAmount",
-              0,
-            ],
-          },
-        },
-        lockedNet: {
-          $sum: { $cond: [{ $eq: ["$status", "locked"] }, "$netAmount", 0] },
+  const [rows, allApprovedSellers] = await Promise.all([
+    SellerLedgerRepository.aggregate([
+      {
+        $match: {
+          status: { $in: ["available", "pending_hold", "locked"] },
         },
       },
-    },
-    { $sort: { availableNet: -1, pendingHoldNet: -1 } },
+      {
+        $group: {
+          _id: "$seller",
+          availableNet: {
+            $sum: { $cond: [{ $eq: ["$status", "available"] }, "$netAmount", 0] },
+          },
+          availableGross: {
+            $sum: { $cond: [{ $eq: ["$status", "available"] }, "$grossAmount", 0] },
+          },
+          availableCommission: {
+            $sum: {
+              $cond: [{ $eq: ["$status", "available"] }, "$commissionAmount", 0],
+            },
+          },
+          availableCount: {
+            $sum: { $cond: [{ $eq: ["$status", "available"] }, 1, 0] },
+          },
+          pendingHoldNet: {
+            $sum: {
+              $cond: [
+                {
+                  $and: [
+                    { $eq: ["$status", "pending_hold"] },
+                    { $eq: ["$codSettled", true] },
+                  ],
+                },
+                "$netAmount",
+                0,
+              ],
+            },
+          },
+          codUnsettledNet: {
+            $sum: {
+              $cond: [
+                {
+                  $and: [
+                    { $eq: ["$status", "pending_hold"] },
+                    { $eq: ["$codSettled", false] },
+                  ],
+                },
+                "$netAmount",
+                0,
+              ],
+            },
+          },
+          lockedNet: {
+            $sum: { $cond: [{ $eq: ["$status", "locked"] }, "$netAmount", 0] },
+          },
+        },
+      },
+    ]),
+    SellerRepository.find({ approvalStatus: "Approved", isActive: { $ne: false } })
+      .populate("user", "name email mobileNumber"),
   ]);
 
-  const sellerIds = rows.map((r) => r._id).filter(Boolean);
-  const sellers = await SellerRepository.find({ _id: { $in: sellerIds } })
-    .populate("user", "name email mobileNumber");
-  const sellerMap = new Map(sellers.map((s) => [String(s._id), s]));
+  const rowBySeller = new Map(rows.map((r) => [String(r._id), r]));
+  const extraSellerIds = rows
+    .map((r) => String(r._id))
+    .filter((id) => !allApprovedSellers.some((s) => String(s._id) === id));
+  const extraSellers = extraSellerIds.length
+    ? await SellerRepository.find({ _id: { $in: extraSellerIds } }).populate(
+        "user",
+        "name email mobileNumber"
+      )
+    : [];
 
-  const items = rows.map((row) => {
-    const seller = sellerMap.get(String(row._id));
-    const destination = resolveSellerPayoutDestination(seller);
-    return {
-      seller: seller
-        ? {
-            _id: seller._id,
-            storeName: seller.storeName,
-            storeSlug: seller.storeSlug,
-            commissionRate: seller.commissionRate,
-            ownerName: seller.user?.name,
-            ownerEmail: seller.user?.email,
-          }
-        : { _id: row._id, storeName: "Unknown Seller" },
-      destination,
-      availableGross: row.availableGross,
-      availableCommission: row.availableCommission,
-      availableNet: row.availableNet,
-      availableCount: row.availableCount,
-      pendingHoldNet: row.pendingHoldNet,
-      codUnsettledNet: row.codUnsettledNet,
-      lockedNet: row.lockedNet,
-      meetsMinThreshold: row.availableNet >= minAmount,
-      canPayViaFlutterwave:
-        destination.valid &&
-        row.availableNet >= minAmount &&
-        FlutterwaveService.getFlutterwaveCapabilities().v3,
-    };
-  });
+  const sellers = [...allApprovedSellers, ...extraSellers];
+  const flwV3Ready = FlutterwaveService.getFlutterwaveCapabilities().v3;
+
+  const items = sellers
+    .map((seller) => {
+      const row = rowBySeller.get(String(seller._id)) || {
+        availableGross: 0,
+        availableCommission: 0,
+        availableNet: 0,
+        availableCount: 0,
+        pendingHoldNet: 0,
+        codUnsettledNet: 0,
+        lockedNet: 0,
+      };
+      const destination = resolveSellerPayoutDestination(seller);
+      return {
+        seller: {
+          _id: seller._id,
+          storeName: seller.storeName,
+          storeSlug: seller.storeSlug,
+          commissionRate: seller.commissionRate,
+          ownerName: seller.user?.name,
+          ownerEmail: seller.user?.email,
+        },
+        destination,
+        availableGross: row.availableGross,
+        availableCommission: row.availableCommission,
+        availableNet: row.availableNet,
+        availableCount: row.availableCount,
+        pendingHoldNet: row.pendingHoldNet,
+        codUnsettledNet: row.codUnsettledNet,
+        lockedNet: row.lockedNet,
+        meetsMinThreshold: row.availableNet >= minAmount,
+        canPayViaFlutterwave:
+          destination.valid && row.availableNet >= minAmount && flwV3Ready,
+      };
+    })
+    .sort(
+      (a, b) =>
+        b.availableNet - a.availableNet ||
+        b.pendingHoldNet + b.codUnsettledNet - (a.pendingHoldNet + a.codUnsettledNet) ||
+        a.seller.storeName.localeCompare(b.seller.storeName)
+    );
 
   return { sellers: items, minPayoutAmount: minAmount };
 };
@@ -934,7 +974,7 @@ export const executeSellerPayout = async (
       },
     });
 
-    const updated = await applyTransferOutcome(payout, flwRes?.data || {});
+    const updated = await applyTransferOutcome(payout, unwrapFlwData(flwRes) || {});
     return { payout: updated };
   } catch (err) {
     const reason = err?.message || "Flutterwave transfer request failed";
@@ -1027,7 +1067,7 @@ export const retryPayout = async (payoutId) => {
         retry: payout.attemptCount,
       },
     });
-    const updated = await applyTransferOutcome(payout, flwRes?.data || {});
+    const updated = await applyTransferOutcome(payout, unwrapFlwData(flwRes) || {});
     return { payout: updated };
   } catch (err) {
     const reason = err?.message || "Flutterwave transfer retry failed";

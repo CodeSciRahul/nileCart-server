@@ -46,10 +46,16 @@ export const getMySellerEarnings = serviceHandler((req) =>
   PayoutService.getSellerEarnings(req.seller._id)
 );
 
+const unwrapArray = (res) => {
+  if (Array.isArray(res)) return res;
+  if (Array.isArray(res?.data)) return res.data;
+  return [];
+};
+
 export const getUgandaBanks = serviceHandler(async () => {
   try {
     const res = await FlutterwaveService.getCountryBanks("UG");
-    return { banks: Array.isArray(res?.data) ? res.data : [] };
+    return { banks: unwrapArray(res) };
   } catch {
     return { banks: [] };
   }
@@ -58,7 +64,7 @@ export const getUgandaBanks = serviceHandler(async () => {
 export const getBankBranches = serviceHandler(async (req) => {
   try {
     const res = await FlutterwaveService.getBankBranches(req.params.bankId);
-    return { branches: Array.isArray(res?.data) ? res.data : [] };
+    return { branches: unwrapArray(res) };
   } catch {
     return { branches: [] };
   }

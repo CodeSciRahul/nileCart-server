@@ -11,6 +11,7 @@ import Address from "../src/models/Address.js";
 import Cart from "../src/models/Cart.js";
 import Order from "../src/models/Order.js";
 import Shipment from "../src/models/Shipment.js";
+import SellerLedgerEntry from "../src/models/SellerLedgerEntry.js";
 import TookanWebhookEvent from "../src/models/TookanWebhookEvent.js";
 import DeliveryOutbox from "../src/models/DeliveryOutbox.js";
 import { buildOrderFromCart } from "../src/utils/helpers/orderBuilder.js";
@@ -42,6 +43,7 @@ const createdIds = {
 
 const cleanup = async () => {
   if (createdIds.orders.length) {
+    await SellerLedgerEntry.deleteMany({ order: { $in: createdIds.orders } });
     await Shipment.deleteMany({ order: { $in: createdIds.orders } });
     await DeliveryOutbox.deleteMany({ shipment: { $in: createdIds.shipments } });
     await Order.deleteMany({ _id: { $in: createdIds.orders } });
